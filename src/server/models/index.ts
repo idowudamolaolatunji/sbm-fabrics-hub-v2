@@ -7,3 +7,4 @@ export { CircleSubscriber } from "./CircleSubscriber";
 export { ContactMessage } from "./ContactMessage";
 export { EmailLog } from "./EmailLog";
 export { AdminUser } from "./AdminUser";
+export { Order } from "./Order";

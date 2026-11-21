@@ -12,6 +12,7 @@ import "@fontsource/dm-sans/600.css";
 import "@fontsource/dm-sans/700.css";
 import "@/styles.css";
 
+import NextTopLoader from "nextjs-toploader";
 import { Providers } from "@/app/providers";
 import { GA_MEASUREMENT_ID, GSC_VERIFICATION, isValidGaId } from "@/lib/analytics";
 import { SITE_URL } from "@/lib/site-url";
@@ -51,6 +52,7 @@ export default function RootLayout({ children }: { children: ReactNode }) {
   return (
     <html lang="en">
       <body>
+        <NextTopLoader color="var(--orange)" height={3} showSpinner={false} />
         <script
           type="application/ld+json"
           dangerouslySetInnerHTML={{ __html: JSON.stringify(STORE_JSON_LD) }}

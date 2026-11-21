@@ -5,6 +5,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { Menu, X, MessageCircle } from "lucide-react";
 import { BrandMark } from "@/components/brand-mark";
+import { CartLink } from "@/components/add-to-cart-button";
 import { Button } from "@/components/ui/button";
 import { SITE, buildWhatsAppLink } from "@/lib/site";
 import { useSiteSettings } from "@/lib/use-site-data";
@@ -57,6 +58,7 @@ export function SiteHeader() {
         </nav>
 
         <div className="flex items-center gap-2">
+          <CartLink onClick={() => setOpen(false)} />
           <Button asChild variant="accent" size="sm" className="hidden sm:inline-flex">
             <a
               href={buildWhatsAppLink(`Hi ${SITE.name}, I'd like to enquire about your fabrics.`, whatsappNumber)}

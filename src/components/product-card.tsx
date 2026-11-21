@@ -1,26 +1,13 @@
 "use client";
 
-import { MessageCircle, ArrowRight } from "lucide-react";
 import Link from "next/link";
 import Image from "next/image";
-import { motion } from "motion/react";
 import type { PublicProduct } from "@/lib/types";
 import { canOptimize } from "@/lib/image";
-import {
-  productEnquiryLink,
-  productImageAlt,
-  AVAILABILITY_LABELS,
-  isAsoEbi,
-  asoEbiOccasionFor,
-  asoEbiGroupPricingLink,
-  asoEbiWaitlistLink,
-  orderAsAsoEbiLink,
-} from "@/lib/site";
-import { useSiteSettings } from "@/lib/use-site-data";
-import { trackWhatsAppOrder } from "@/lib/analytics";
+import { productImageAlt, AVAILABILITY_LABELS, isAsoEbi, asoEbiOccasionFor } from "@/lib/site";
+import { AddToCartButton } from "@/components/add-to-cart-button";
 
 export function ProductCard({ product }: { product: PublicProduct }) {
-  const { whatsappNumber } = useSiteSettings();
   const availability = product.availability;
   const soldOut = availability === "out_of_stock";
   const onSale = !!product.salePriceText && !!product.discountPercent;
@@ -96,11 +83,7 @@ export function ProductCard({ product }: { product: PublicProduct }) {
           {product.description && (
             <p className="mt-1.5 line-clamp-2 text-sm text-muted-foreground">{product.description}</p>
           )}
-          {asoEbi ? (
-            <span className="mt-4 text-xs italic text-muted-foreground">
-              Pricing discussed on WhatsApp
-            </span>
-          ) : onSale ? (
+          {onSale ? (
             <span className="mt-4 flex items-baseline gap-2">
               <span className="font-sans text-sm font-bold text-destructive">{product.salePriceText}</span>
               <span className="font-sans text-xs font-medium text-muted-foreground line-through">{product.priceText}</span>
@@ -111,109 +94,9 @@ export function ProductCard({ product }: { product: PublicProduct }) {
         </div>
       </Link>
 
-      {asoEbi ? (
-        <div className="border-t border-border p-3">
-          <motion.a
-            href={
-              soldOut
-                ? asoEbiWaitlistLink(product.name, whatsappNumber)
-                : asoEbiGroupPricingLink(product.name, whatsappNumber)
-            }
-            target="_blank"
-            rel="noreferrer"
-            onClick={() =>
-              trackWhatsAppOrder({
-                location: "product_card",
-                kind: soldOut ? "waitlist" : "group_pricing",
-                productName: product.name,
-                category: product.category,
-              })
-            }
-            initial={false}
-            whileHover={{ y: -2, scale: 1.02 }}
-            whileTap={{ scale: 0.96 }}
-            transition={{ type: "spring", stiffness: 400, damping: 18 }}
-            className="group/btn relative flex h-11 items-center justify-center gap-2 overflow-hidden rounded-xl bg-accent px-4 text-sm font-semibold text-accent-foreground shadow-[var(--shadow-card)]"
-            aria-label={
-              soldOut
-                ? `Join the waitlist for ${product.name} on WhatsApp`
-                : `Request group pricing for ${product.name} on WhatsApp`
-            }
-          >
-            <span className="pointer-events-none absolute inset-0 -translate-x-full bg-gradient-to-r from-transparent via-white/25 to-transparent transition-transform duration-700 ease-out group-hover/btn:translate-x-full" />
-            <motion.span
-              animate={{ scale: [1, 1.18, 1] }}
-              transition={{ duration: 1.6, repeat: Infinity, ease: "easeInOut" }}
-              className="relative flex"
-            >
-              <MessageCircle className="h-4 w-4" />
-            </motion.span>
-            <span className="relative">
-              {soldOut ? "Join the Waitlist" : "Request Group Pricing"}
-            </span>
-          </motion.a>
-        </div>
-      ) : (
-        <div className="flex flex-col gap-2 border-t border-border p-3">
-          <motion.a
-            href={productEnquiryLink(product, whatsappNumber)}
-            target="_blank"
-            rel="noreferrer"
-            onClick={() =>
-              trackWhatsAppOrder({
-                location: "product_card",
-                kind: "standard",
-                productName: product.name,
-                category: product.category,
-              })
-            }
-            initial={false}
-            whileHover={{ y: -2, scale: 1.02 }}
-            whileTap={{ scale: 0.96 }}
-            transition={{ type: "spring", stiffness: 400, damping: 18 }}
-            className="group/btn relative flex h-11 items-center justify-center gap-2 overflow-hidden rounded-xl bg-accent px-4 text-sm font-semibold text-accent-foreground shadow-[var(--shadow-card)]"
-            aria-label={`Order ${product.name} on WhatsApp`}
-          >
-            <span className="pointer-events-none absolute inset-0 -translate-x-full bg-gradient-to-r from-transparent via-white/25 to-transparent transition-transform duration-700 ease-out group-hover/btn:translate-x-full" />
-            <motion.span
-              animate={{ scale: [1, 1.18, 1] }}
-              transition={{ duration: 1.6, repeat: Infinity, ease: "easeInOut" }}
-              className="relative flex"
-            >
-              <MessageCircle className="h-4 w-4" />
-            </motion.span>
-            <span className="relative">Order on WhatsApp</span>
-          </motion.a>
-          <motion.a
-            href={orderAsAsoEbiLink(product.name, whatsappNumber)}
-            target="_blank"
-            rel="noreferrer"
-            onClick={() =>
-              trackWhatsAppOrder({
-                location: "product_card",
-                kind: "aso_ebi",
-                productName: product.name,
-                category: product.category,
-              })
-            }
-            initial={false}
-            whileHover={{ y: -2, scale: 1.02 }}
-            whileTap={{ scale: 0.96 }}
-            transition={{ type: "spring", stiffness: 400, damping: 18 }}
-            className="group/aso flex h-11 items-center justify-center gap-1.5 rounded-xl border border-accent bg-accent/[0.04] px-4 text-sm font-semibold text-accent transition-colors hover:bg-accent/10"
-            aria-label={`Order ${product.name} as Aso-ebi on WhatsApp`}
-          >
-            <span>Order as Aso-ebi</span>
-            <motion.span
-              className="flex"
-              initial={{ x: 0 }}
-              whileHover={{ x: 4 }}
-            >
-              <ArrowRight className="h-4 w-4 transition-transform duration-300 group-hover/aso:translate-x-1" />
-            </motion.span>
-          </motion.a>
-        </div>
-      )}
+      <div className="border-t border-border p-3">
+        <AddToCartButton product={product} className="h-11 rounded-xl font-semibold" />
+      </div>
     </div>
   );
 }

@@ -47,6 +47,7 @@ import { AltTextPanel } from "@/components/admin/alt-text-panel";
 import { BannerPanel, BusinessPanel } from "@/components/admin/settings-panels";
 import { BlogPanel } from "@/components/admin/blog-panel";
 import { CirclePanel } from "@/components/admin/circle-panel";
+import { formatNaira, parsePriceText, quantityLabel, unitLabel } from "@/lib/price";
 
 const adminProductsQuery = queryOptions({
   queryKey: ["admin-products"],
@@ -358,6 +359,20 @@ function Dashboard({ onSignOut }: { onSignOut: () => void }) {
                 <Label htmlFor="p-price">Price</Label>
                 <Input id="p-price" value={form.priceText} placeholder="₦8,500 / yard" maxLength={60}
                   onChange={(e) => setForm((f) => ({ ...f, priceText: e.target.value }))} className="mt-1.5" />
+                {form.priceText.trim() && (() => {
+                  const parsed = parsePriceText(form.priceText);
+                  return (
+                    <p className={`mt-1 text-xs ${parsed ? "text-muted-foreground" : "text-destructive"}`}>
+                      {parsed
+                        ? `Checkout charges ${formatNaira(parsed.price)} ${unitLabel(parsed.unit)}${
+                            parsed.minimumOrderQuantity > 1
+                              ? `, minimum ${quantityLabel(parsed.minimumOrderQuantity, parsed.unit)}`
+                              : ""
+                          }`
+                        : "Add an amount so customers can buy this online"}
+                    </p>
+                  );
+                })()}
               </div>
             </div>
             <div>

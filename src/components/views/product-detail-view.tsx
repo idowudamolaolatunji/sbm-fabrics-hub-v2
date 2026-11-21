@@ -3,20 +3,15 @@
 import Link from "next/link";
 import Image from "next/image";
 import { useSuspenseQuery } from "@tanstack/react-query";
-import { MessageCircle, Phone, ArrowLeft, ShieldCheck, Truck, Clock } from "lucide-react";
+import { useState } from "react";
+import { ArrowLeft, ShieldCheck, Truck, Clock } from "lucide-react";
 import { ProductCard } from "@/components/product-card";
 import { TestimonialStrip } from "@/components/testimonial-strip";
-import { Button } from "@/components/ui/button";
+import { AddToCartButton } from "@/components/add-to-cart-button";
+import { QuantityStepper } from "@/components/quantity-stepper";
+import { canBuyOnline } from "@/lib/cart";
 import { productQuery, recommendationsQuery } from "@/lib/queries";
-import {
-  productEnquiryLink,
-  productImageAlt,
-  productImageCaption,
-  AVAILABILITY_LABELS,
-  phoneFromWhatsApp,
-} from "@/lib/site";
-import { useSiteSettings } from "@/lib/use-site-data";
-import { trackWhatsAppOrder } from "@/lib/analytics";
+import { productImageAlt, productImageCaption, AVAILABILITY_LABELS } from "@/lib/site";
 import { canOptimize } from "@/lib/image";
 
 const TRUST = [
@@ -26,11 +21,10 @@ const TRUST = [
 ];
 
 export function ProductDetailView({ productId }: { productId: string }) {
-  const { whatsappNumber } = useSiteSettings();
-  const phone = phoneFromWhatsApp(whatsappNumber);
   const { data } = useSuspenseQuery(productQuery(productId));
   const { data: recData } = useSuspenseQuery(recommendationsQuery(productId));
   const product = data.product!;
+  const [quantity, setQuantity] = useState(product.minimumOrderQuantity);
   const recommended = recData.products.filter((p) => !!p.imageUrl);
   const availability = product.availability;
   const soldOut = availability === "out_of_stock";
@@ -118,30 +112,25 @@ export function ProductDetailView({ productId }: { productId: string }) {
               </p>
             )}
 
-            <div className="mt-7 flex flex-col gap-3 sm:flex-row">
-              <Button asChild variant="hero" size="lg" className="sm:flex-1">
-                <a
-                  href={productEnquiryLink(product, whatsappNumber)}
-                  target="_blank"
-                  rel="noreferrer"
-                  onClick={() =>
-                    trackWhatsAppOrder({
-                      location: "product_detail",
-                      kind: "standard",
-                      productName: product.name,
-                      category: product.category,
-                    })
-                  }
-                >
-                  <MessageCircle className="h-4 w-4" /> Enquire on WhatsApp
-                </a>
-              </Button>
-              <Button asChild variant="outline" size="lg" className="sm:flex-1">
-                <a href={`tel:${phone.href}`}>
-                  <Phone className="h-4 w-4" /> Call {phone.display}
-                </a>
-              </Button>
-            </div>
+            {canBuyOnline(product) && (
+              <div className="mt-7">
+                <span id="qty-label" className="text-sm font-medium text-foreground">
+                  Quantity{" "}
+                  <span className="font-normal text-muted-foreground">
+                    ({product.priceUnit ? `${product.priceUnit}s` : "items"}
+                    {product.minimumOrderQuantity > 1 && `, minimum ${product.minimumOrderQuantity}`})
+                  </span>
+                </span>
+                <QuantityStepper
+                  value={quantity}
+                  onChange={setQuantity}
+                  min={product.minimumOrderQuantity}
+                  labelledBy="qty-label"
+                  className="mt-2"
+                />
+              </div>
+            )}
+            <AddToCartButton product={product} quantity={quantity} size="lg" className="mt-4 h-12 sm:max-w-sm" />
 
             <ul className="mt-8 grid grid-cols-1 gap-3 border-t border-border pt-6 sm:grid-cols-3">
               {TRUST.map(({ icon: Icon, label }) => (

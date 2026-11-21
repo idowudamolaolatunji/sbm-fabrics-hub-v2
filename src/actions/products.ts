@@ -15,6 +15,7 @@ import {
   revalidateSite,
 } from "@/server/admin-action";
 import { applyDiscountToPriceText } from "@/lib/site";
+import { parsePriceText } from "@/lib/price";
 import type { ActionResult } from "@/lib/action-result";
 
 /* ------------------------------- Public reads ------------------------------ */
@@ -98,7 +99,12 @@ export async function submitContactMessage(input: unknown): Promise<ActionResult
 const productInput = z.object({
   name: z.string().trim().min(1, "Name is required").max(150),
   category: z.string().trim().min(1, "Category is required").max(60),
-  priceText: z.string().trim().min(1, "Price is required").max(60),
+  priceText: z
+    .string()
+    .trim()
+    .min(1, "Price is required")
+    .max(60)
+    .refine((text) => parsePriceText(text) !== null, "Price needs an amount, e.g. ₦8,500 / yard"),
   description: z.string().trim().max(600).optional().default(""),
   imageUrl: z.string().trim().max(600).nullable().optional(),
   availability: z.enum(AVAILABILITY_VALUES).optional().default("in_stock"),

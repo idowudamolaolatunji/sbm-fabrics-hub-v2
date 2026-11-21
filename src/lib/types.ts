@@ -8,6 +8,12 @@ export type PublicProduct = {
   name: string;
   category: string;
   priceText: string;
+  /** Naira for one unit, before any discount; null = can't be bought online. */
+  price: number | null;
+  /** "yard", "set"…; null = per item. */
+  priceUnit: string | null;
+  /** Fewest units that can be ordered ("₦27,000 / 5 yards" -> 5). */
+  minimumOrderQuantity: number;
   description: string;
   /** Public Cloudinary URL (or null when the product has no photo yet). */
   imageUrl: string | null;

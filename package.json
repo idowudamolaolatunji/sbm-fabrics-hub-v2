@@ -61,6 +61,7 @@
     "motion": "^12.40.0",
     "next": "15.3.6",
     "next-auth": "5.0.0-beta.32",
+    "nextjs-toploader": "^3.9.17",
     "react": "^19.2.0",
     "react-day-picker": "^9.14.0",
     "react-dom": "^19.2.0",
