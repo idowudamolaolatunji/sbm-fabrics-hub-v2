@@ -1,0 +1,88 @@
+// Plain, serialisable shapes shared by server data functions, server actions
+// and client components. (Mongo documents never cross the server boundary.)
+
+export type AvailabilityStatus = "in_stock" | "out_of_stock" | "made_to_order";
+
+export type PublicProduct = {
+  id: string;
+  name: string;
+  category: string;
+  priceText: string;
+  description: string;
+  /** Public Cloudinary URL (or null when the product has no photo yet). */
+  imageUrl: string | null;
+  inStock: boolean;
+  availability: AvailabilityStatus;
+  isFeatured: boolean;
+  isVisible: boolean;
+  discountPercent: number | null;
+  salePriceText: string | null;
+};
+
+export type CategoryShowcaseTile = { name: string; images: string[] };
+
+export type PublicCategory = {
+  id: string;
+  name: string;
+  sortOrder: number;
+  parentId: string | null;
+};
+
+export type EnquiryStatus = "new" | "replied" | "closed";
+
+export type ContactMessage = {
+  id: string;
+  name: string;
+  email: string;
+  message: string;
+  createdAt: string;
+  status: EnquiryStatus;
+  adminNotes: string;
+};
+
+export type BlogStatus = "draft" | "published";
+
+export type BlogPost = {
+  id: string;
+  title: string;
+  slug: string;
+  category: string;
+  readingTime: string;
+  excerpt: string;
+  content: string;
+  featuredImageUrl: string | null;
+  seoTitle: string | null;
+  seoDescription: string | null;
+  status: BlogStatus;
+  publishedAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+};
+
+export type PublicTestimonial = {
+  id: string;
+  name: string;
+  role: string;
+  quote: string;
+  rating: number;
+  sortOrder: number;
+  isPublished: boolean;
+};
+
+export type SiteSettings = {
+  bannerHeadline: string;
+  bannerSubheading: string;
+  bannerPromo: string;
+  whatsappNumber: string;
+  contactEmail: string;
+  businessAddress: string;
+};
+
+export type CircleSource = "popup" | "inline";
+
+export type CircleSubscriber = {
+  id: string;
+  contact: string;
+  source: CircleSource;
+  createdAt: string;
+};

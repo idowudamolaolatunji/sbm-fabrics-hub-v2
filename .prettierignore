@@ -1,0 +1,5 @@
+node_modules
+.next
+migration
+package-lock.json
+public
