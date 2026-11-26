@@ -92,3 +92,26 @@ export type CircleSubscriber = {
   source: CircleSource;
   createdAt: string;
 };
+
+export type OrderStatus = "pending" | "paid" | "failed";
+
+export type AdminOrderItem = {
+  name: string;
+  imageUrl: string | null;
+  unit: string | null;
+  unitPrice: number;
+  quantity: number;
+  lineTotal: number;
+};
+
+export type AdminOrder = {
+  id: string;
+  reference: string;
+  status: OrderStatus;
+  items: AdminOrderItem[];
+  subtotal: number;
+  customer: { name: string; email: string; phone: string; address: string; note: string };
+  paymentChannel: string | null;
+  paidAt: string | null;
+  createdAt: string;
+};

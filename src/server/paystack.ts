@@ -1,6 +1,7 @@
 import "server-only";
 import { connectDB } from "@/server/db";
 import { Order } from "@/server/models/Order";
+import { sendOrderPaidEmails } from "@/server/order-notifications";
 
 const PAYSTACK_API = "https://api.paystack.co";
 
@@ -83,7 +84,7 @@ export async function confirmOrderPayment(reference: string): Promise<PaymentOut
       });
       return "failed";
     }
-    await Order.updateOne(
+    const marked = await Order.updateOne(
       { _id: order._id, status: { $ne: "paid" } },
       {
         $set: {
@@ -94,6 +95,9 @@ export async function confirmOrderPayment(reference: string): Promise<PaymentOut
         },
       },
     );
+    // Only the call that actually flipped it to paid sends the emails: the webhook and the
+    // callback page can both get here, and Paystack retries webhooks.
+    if (marked.modifiedCount === 1) await sendOrderPaidEmails(String(order._id));
     return "paid";
   }
 

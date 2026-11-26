@@ -6,7 +6,7 @@ import { toast } from "sonner";
 import {
   Plus, Pencil, Trash2, LogOut, Loader2, Upload, MessageSquare, Package,
   FolderTree, Star, Megaphone, Settings, TrendingUp, Sparkles, BadgePercent, ScanSearch, Newspaper,
-  Users,
+  Users, ShoppingBag,
 } from "lucide-react";
 import { BrandMark } from "@/components/brand-mark";
 import { Button } from "@/components/ui/button";
@@ -47,6 +47,7 @@ import { AltTextPanel } from "@/components/admin/alt-text-panel";
 import { BannerPanel, BusinessPanel } from "@/components/admin/settings-panels";
 import { BlogPanel } from "@/components/admin/blog-panel";
 import { CirclePanel } from "@/components/admin/circle-panel";
+import { OrdersPanel } from "@/components/admin/orders-panel";
 import { formatNaira, parsePriceText, quantityLabel, unitLabel } from "@/lib/price";
 
 const adminProductsQuery = queryOptions({
@@ -205,6 +206,7 @@ function Dashboard({ onSignOut }: { onSignOut: () => void }) {
         <Tabs defaultValue="products">
           <TabsList className="flex h-auto w-full flex-wrap justify-start gap-1">
             <TabsTrigger value="products" className={tabTrigger}><Package className="h-4 w-4" /> Products</TabsTrigger>
+            <TabsTrigger value="orders" className={tabTrigger}><ShoppingBag className="h-4 w-4" /> Orders</TabsTrigger>
             <TabsTrigger value="categories" className={tabTrigger}><FolderTree className="h-4 w-4" /> Categories</TabsTrigger>
             <TabsTrigger value="featured" className={tabTrigger}><Star className="h-4 w-4" /> Featured</TabsTrigger>
             <TabsTrigger value="pricing" className={tabTrigger}><TrendingUp className="h-4 w-4" /> Bulk pricing</TabsTrigger>
@@ -324,6 +326,8 @@ function Dashboard({ onSignOut }: { onSignOut: () => void }) {
           <TabsContent value="blog" className="mt-6"><BlogPanel /></TabsContent>
 
           <TabsContent value="circle" className="mt-6"><CirclePanel /></TabsContent>
+
+          <TabsContent value="orders" className="mt-6"><OrdersPanel /></TabsContent>
 
           {/* Banner */}
           <TabsContent value="banner" className="mt-6"><BannerPanel /></TabsContent>

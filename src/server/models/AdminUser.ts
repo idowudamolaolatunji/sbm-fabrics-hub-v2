@@ -9,6 +9,10 @@ const AdminUserSchema = new Schema(
     // bcrypt hash — never store or log the plain password.
     passwordHash: { type: String, required: true },
     role: { type: String, enum: ADMIN_ROLE_VALUES, required: true, default: "admin" },
+    // Forgot-password: SHA-256 of the emailed one-time token (never the token itself).
+    resetTokenHash: { type: String, default: null, index: { sparse: true } },
+    resetTokenExpiresAt: { type: Date, default: null },
+    resetRequestedAt: { type: Date, default: null },
   },
   { timestamps: true },
 );

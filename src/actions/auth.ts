@@ -1,7 +1,19 @@
 "use server";
 
+import { createHash, randomBytes } from "node:crypto";
+import bcrypt from "bcryptjs";
 import { AuthError } from "next-auth";
+import { z } from "zod";
 import { signIn, signOut } from "@/auth";
+import { connectDB } from "@/server/db";
+import { AdminUser } from "@/server/models/AdminUser";
+import { SITE_URL } from "@/lib/site-url";
+
+const RESET_TTL_MINUTES = 30;
+// One email per minute per account, so the form can't be used to flood the inbox.
+const RESET_RESEND_MS = 60 * 1000;
+
+const hashToken = (token: string) => createHash("sha256").update(token).digest("hex");
 
 export async function login(input: { email: string; password: string }) {
   try {
@@ -26,4 +38,78 @@ export async function login(input: { email: string; password: string }) {
 
 export async function logout() {
   await signOut({ redirectTo: "/login" });
+}
+
+/* ----------------------------- Forgot password ----------------------------- */
+
+const forgotSchema = z.object({ email: z.string().trim().toLowerCase().email().max(255) });
+
+// Always answers the same way, so the form never reveals which emails are admins.
+export async function requestPasswordReset(input: unknown) {
+  const parsed = forgotSchema.safeParse(input);
+  if (!parsed.success) return { ok: false as const, error: "Please enter a valid email address" };
+
+  try {
+    await connectDB();
+    const now = new Date();
+    const token = randomBytes(32).toString("base64url");
+    // Claim the send atomically: only matches an admin who hasn't requested in the last minute.
+    const user = await AdminUser.findOneAndUpdate(
+      {
+        email: parsed.data.email,
+        $or: [
+          { resetRequestedAt: null },
+          { resetRequestedAt: { $lt: new Date(now.getTime() - RESET_RESEND_MS) } },
+        ],
+      },
+      {
+        $set: {
+          resetTokenHash: hashToken(token),
+          resetTokenExpiresAt: new Date(now.getTime() + RESET_TTL_MINUTES * 60 * 1000),
+          resetRequestedAt: now,
+        },
+      },
+    ).lean();
+
+    if (user) {
+      const { sendBrandedEmail, passwordResetEmail, EMAIL_CONFIG } = await import("@/server/email");
+      const resetUrl = `${SITE_URL}/reset-password?token=${encodeURIComponent(token)}`;
+      const email = passwordResetEmail({ resetUrl, expiresInMinutes: RESET_TTL_MINUTES }, EMAIL_CONFIG);
+      const sent = await sendBrandedEmail({ to: user.email, template: "password-reset", ...email });
+      if (!sent.ok) console.error("[auth] password reset email failed:", sent.error);
+    }
+  } catch (error) {
+    console.error("[auth] password reset request failed", error);
+  }
+
+  return { ok: true as const };
+}
+
+const resetSchema = z.object({
+  token: z.string().min(20).max(200),
+  password: z.string().min(10, "Please use a password of at least 10 characters").max(200),
+});
+
+export async function resetPassword(input: unknown) {
+  const parsed = resetSchema.safeParse(input);
+  if (!parsed.success) {
+    return { ok: false as const, error: parsed.error.issues[0]?.message ?? "Invalid request" };
+  }
+
+  try {
+    await connectDB();
+    const passwordHash = await bcrypt.hash(parsed.data.password, 12);
+    // Matching and clearing the token in one update means a link can only ever be used once.
+    const user = await AdminUser.findOneAndUpdate(
+      { resetTokenHash: hashToken(parsed.data.token), resetTokenExpiresAt: { $gt: new Date() } },
+      { $set: { passwordHash, resetTokenHash: null, resetTokenExpiresAt: null, resetRequestedAt: null } },
+    ).lean();
+    if (!user) {
+      return { ok: false as const, error: "This reset link is invalid or has expired. Please request a new one." };
+    }
+    return { ok: true as const };
+  } catch (error) {
+    console.error("[auth] password reset failed", error);
+    return { ok: false as const, error: "Could not reset your password. Please try again." };
+  }
 }

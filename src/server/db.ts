@@ -5,7 +5,6 @@
 // on every edit. Serverless runtimes reuse the same cache across warm requests.
 //
 // NOTE: deliberately no `import "server-only"` here — the tsx scripts in
-// /scripts (create-admin, migrate) reuse this helper outside of Next.js.
 import mongoose from "mongoose";
 
 type MongooseCache = {

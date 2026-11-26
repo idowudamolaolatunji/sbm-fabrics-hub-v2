@@ -23,7 +23,7 @@ export async function subscribeToCircle(input: unknown) {
   const isEmail = contact.includes("@");
   const time = new Date().toISOString();
 
-  // 1) Persist the subscriber (independent of Resend availability).
+  // 1) Persist the subscriber (independent of email availability).
   try {
     await connectDB();
     await CircleSubscriber.create({ contact, source });

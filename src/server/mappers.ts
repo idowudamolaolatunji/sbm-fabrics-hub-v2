@@ -1,6 +1,7 @@
 // Mongo document -> plain DTO converters (shared by data functions and actions).
 import type { Types } from "mongoose";
 import type {
+  AdminOrder,
   AvailabilityStatus,
   BlogPost as BlogPostDto,
   BlogStatus,
@@ -8,6 +9,7 @@ import type {
   CircleSubscriber as CircleSubscriberDto,
   ContactMessage as ContactMessageDto,
   EnquiryStatus,
+  OrderStatus,
   PublicCategory,
   PublicProduct,
   PublicTestimonial,
@@ -20,6 +22,7 @@ import type { TestimonialDoc } from "@/server/models/Testimonial";
 import type { SiteSettingsDoc } from "@/server/models/SiteSettings";
 import type { ContactMessageDoc } from "@/server/models/ContactMessage";
 import type { CircleSubscriberDoc } from "@/server/models/CircleSubscriber";
+import type { OrderDoc } from "@/server/models/Order";
 
 type WithId<T> = T & { _id: Types.ObjectId; createdAt?: Date; updatedAt?: Date };
 
@@ -114,6 +117,33 @@ export function toCircleSubscriber(s: WithId<CircleSubscriberDoc>): CircleSubscr
     contact: s.contact,
     source: s.source as CircleSource,
     createdAt: iso(s.createdAt) ?? "",
+  };
+}
+
+export function toAdminOrder(o: WithId<OrderDoc>): AdminOrder {
+  return {
+    id: String(o._id),
+    reference: o.reference,
+    status: o.status as OrderStatus,
+    items: o.items.map((i) => ({
+      name: i.name,
+      imageUrl: i.imageUrl ?? null,
+      unit: i.unit ?? null,
+      unitPrice: i.unitPrice,
+      quantity: i.quantity,
+      lineTotal: i.lineTotal,
+    })),
+    subtotal: o.subtotal,
+    customer: {
+      name: o.customer?.name ?? "",
+      email: o.customer?.email ?? "",
+      phone: o.customer?.phone ?? "",
+      address: o.customer?.address ?? "",
+      note: o.customer?.note ?? "",
+    },
+    paymentChannel: o.paymentChannel ?? null,
+    paidAt: iso(o.paidAt),
+    createdAt: iso(o.createdAt) ?? "",
   };
 }
 

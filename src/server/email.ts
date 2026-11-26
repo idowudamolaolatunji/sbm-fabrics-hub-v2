@@ -1,16 +1,25 @@
-// Server-only email sending via the Resend API (https://resend.com).
+// Server-only email sending via Mailtrap's sending API (https://mailtrap.io).
 // Every send attempt (sent or failed) is logged to the EmailLog collection.
 import "server-only";
+import { MailtrapClient } from "mailtrap";
 import { connectDB } from "@/server/db";
 import { EmailLog } from "@/server/models/EmailLog";
 
-const RESEND_URL = "https://api.resend.com";
+// One client, created on first send, so a missing key only fails the send (and is logged), never the import.
+let mailtrap: MailtrapClient | null = null;
+function mailtrapClient(): MailtrapClient {
+  const token = process.env.MAILTRAP_API_KEY;
+  if (!token) throw new Error("Email service is not configured (missing MAILTRAP_API_KEY)");
+  mailtrap ??= new MailtrapClient({ token });
+  return mailtrap;
+}
 
 // ── Central, easy-to-update sender identity ────────────────────────────────
-// Sends from the root domain `sbmfabricshub.com` (verify SPF/DKIM in Resend for delivery).
+// Sends from the root domain `sbmfabricshub.com` (verify it as a sending domain in Mailtrap).
+// EMAIL_FROM / EMAIL_FROM_NAME in .env override the sender without a code change.
 export const EMAIL_CONFIG = {
-  fromName: "SBM Fabrics Hub",
-  fromAddress: "hello@sbmfabricshub.com",
+  fromName: process.env.EMAIL_FROM_NAME || "SBM Fabrics Hub",
+  fromAddress: process.env.EMAIL_FROM || "hello@sbmfabricshub.com",
   replyTo: "hello@sbmfabricshub.com",
   ownerInbox: "hello@sbmfabricshub.com",
   whatsappNumber: "2347034501419",
@@ -138,6 +147,17 @@ export function stockAlertEmail(p: { productName: string; status: string }, ctx:
   return { subject: `Stock updated: ${p.productName} → ${p.status}`, html: shell(inner, ctx, `Stock updated for ${p.productName}`) };
 }
 
+// ── Admin: forgot password ───────────────────────────────────────────────────
+export function passwordResetEmail(p: { resetUrl: string; expiresInMinutes: number }, ctx: BrandCtx) {
+  const inner = `
+    <h1 style="margin:0 0 12px;font-family:Georgia,serif;font-size:20px;color:${NAVY};">Reset your admin password</h1>
+    <p style="margin:0 0 18px;">Someone (hopefully you) asked to reset the password for your SBM Fabrics Hub admin account. Use the button below to choose a new one.</p>
+    <p style="margin:0 0 18px;">${btn(esc(p.resetUrl), "Choose a new password")}</p>
+    <p style="margin:0 0 14px;color:${MUTED};font-size:13px;">This link works once and expires in ${p.expiresInMinutes} minutes. If you didn't ask for this, you can safely ignore this email; your password won't change.</p>
+    <p style="margin:0;color:${MUTED};font-size:12px;word-break:break-all;">Button not working? Paste this into your browser:<br>${esc(p.resetUrl)}</p>`;
+  return { subject: "Reset your SBM Fabrics Hub admin password", html: shell(inner, ctx, "Your password reset link") };
+}
+
 // ── SBM Circle (early-access membership) ─────────────────────────────────────
 export function circleWelcomeEmail(_p: Record<string, never>, ctx: BrandCtx) {
   const shopHref = "https://sbmfabricshub.com/shop";
@@ -178,6 +198,72 @@ export function circleInternalEmail(
   };
 }
 
+// ── Orders: owner alert, sent once when Paystack confirms payment ───────────
+export type OrderEmailData = {
+  reference: string;
+  items: { name: string; quantityLabel: string; lineTotal: string }[];
+  total: string;
+  paidAt: string;
+  customer: { name: string; email: string; phone: string; address: string; note: string };
+};
+
+function orderItemsTable(o: OrderEmailData) {
+  const rows = o.items
+    .map(
+      (i) =>
+        `<tr><td style="padding:8px 0;border-bottom:1px solid #efe9dd;font-size:14px;color:${INK};">${esc(i.name)}<br><span style="font-size:12px;color:${MUTED};">${esc(i.quantityLabel)}</span></td><td align="right" style="padding:8px 0;border-bottom:1px solid #efe9dd;font-size:14px;color:${INK};white-space:nowrap;">${esc(i.lineTotal)}</td></tr>`,
+    )
+    .join("");
+  return `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin:0 0 6px;">
+      ${rows}
+      <tr><td style="padding:10px 0;font-size:15px;font-weight:700;color:${NAVY};">Total paid</td><td align="right" style="padding:10px 0;font-size:15px;font-weight:700;color:${NAVY};white-space:nowrap;">${esc(o.total)}</td></tr>
+    </table>`;
+}
+
+export function orderPaidInternalEmail(o: OrderEmailData, ctx: BrandCtx) {
+  const c = o.customer;
+  // wa.me needs the international number: "0803 123 4567" -> "2348031234567"
+  const waNumber = c.phone.replace(/\D/g, "").replace(/^0(?=\d{10}$)/, "234");
+  const waHref = whatsappLink(waNumber, `Hi ${c.name}, this is SBM Fabrics Hub about your order ${o.reference}.`);
+  const inner = `
+    <h1 style="margin:0 0 4px;font-family:Georgia,serif;font-size:20px;color:${NAVY};">New paid order — ${esc(o.total)}</h1>
+    <p style="margin:0 0 18px;color:${MUTED};font-size:13px;">Payment confirmed by Paystack on ${esc(o.paidAt)}. Please arrange delivery.</p>
+    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin:0 0 18px;">
+      ${detailRow("Order", esc(o.reference))}
+      ${detailRow("Customer", esc(c.name))}
+      ${detailRow("Phone", `<a href="tel:${esc(c.phone)}" style="color:${ORANGE};">${esc(c.phone)}</a>`)}
+      ${detailRow("Email", `<a href="mailto:${esc(c.email)}" style="color:${ORANGE};">${esc(c.email)}</a>`)}
+      ${detailRow("Deliver to", esc(c.address).replace(/\n/g, "<br>"))}
+      ${c.note ? detailRow("Note", esc(c.note).replace(/\n/g, "<br>")) : ""}
+    </table>
+    ${orderItemsTable(o)}
+    <p style="margin:20px 0 0;">${btn(waHref, "Message customer on WhatsApp")}</p>
+    <p style="margin:14px 0 0;color:${MUTED};font-size:12px;">You'll also find this order under Orders in your admin dashboard.</p>`;
+  return { subject: `New paid order ${o.reference} — ${o.total}`, html: shell(inner, ctx, `${c.name} paid ${o.total}`) };
+}
+
+/*
+ * Customer receipt: switched off (the boss, 22 Nov 2026), because Paystack already emails the
+ * customer a receipt. Kept so it can come back: uncomment this and the matching send in
+ * src/server/order-notifications.ts.
+ *
+export function orderReceiptEmail(o: OrderEmailData, ctx: BrandCtx) {
+  const waHref = whatsappLink(ctx.whatsappNumber, `Hi SBM Fabrics Hub, I'm asking about my order ${o.reference}.`);
+  const inner = `
+    <h1 style="margin:0 0 12px;font-family:Georgia,serif;font-size:20px;color:${NAVY};">Thank you, ${esc(o.customer.name)} — your order is confirmed</h1>
+    <p style="margin:0 0 18px;">We've received your payment. We'll contact you on ${esc(o.customer.phone)} shortly to arrange delivery.</p>
+    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin:0 0 18px;">
+      ${detailRow("Order", esc(o.reference))}
+      ${detailRow("Paid on", esc(o.paidAt))}
+      ${detailRow("Deliver to", esc(o.customer.address).replace(/\n/g, "<br>"))}
+    </table>
+    ${orderItemsTable(o)}
+    <p style="margin:20px 0 6px;">${btn(waHref, "Questions? Chat on WhatsApp")}</p>
+    <p style="margin:18px 0 0;color:${MUTED};font-size:13px;">Please keep this email as your receipt.<br>Warm regards,<br>The SBM Fabrics Hub team</p>`;
+  return { subject: `Your SBM Fabrics Hub order ${o.reference} is confirmed`, html: shell(inner, ctx, "Payment received — here's your receipt") };
+}
+*/
+
 // ── Send + log ─────────────────────────────────────────────────────────────
 export async function sendBrandedEmail(opts: {
   to: string;
@@ -191,31 +277,17 @@ export async function sendBrandedEmail(opts: {
   let errorMsg: string | null = null;
 
   try {
-    const resendKey = process.env.RESEND_API_KEY;
-    if (!resendKey) throw new Error("Email service is not configured (missing RESEND_API_KEY)");
-
-    const res = await fetch(`${RESEND_URL}/emails`, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        Authorization: `Bearer ${resendKey}`,
-      },
-      body: JSON.stringify({
-        from: `${EMAIL_CONFIG.fromName} <${EMAIL_CONFIG.fromAddress}>`,
-        to: [opts.to],
-        reply_to: opts.replyTo ?? EMAIL_CONFIG.replyTo,
-        subject: opts.subject,
-        html: opts.html,
-      }),
+    const res = await mailtrapClient().send({
+      from: { name: EMAIL_CONFIG.fromName, email: EMAIL_CONFIG.fromAddress },
+      to: [{ email: opts.to }],
+      reply_to: { email: opts.replyTo ?? EMAIL_CONFIG.replyTo },
+      subject: opts.subject,
+      html: opts.html,
+      category: opts.template,
     });
-    const json: { id?: string; message?: string } = await res.json().catch(() => ({}));
-    if (!res.ok) {
-      status = "failed";
-      errorMsg = json?.message || `Resend returned HTTP ${res.status}`;
-    } else {
-      providerId = json?.id ?? null;
-    }
+    providerId = res.message_ids?.[0] ?? null;
   } catch (e) {
+    // The SDK throws on any non-2xx (bad key, unverified domain, rate limit…) with Mailtrap's message.
     status = "failed";
     errorMsg = e instanceof Error ? e.message : "Unknown email error";
   }
