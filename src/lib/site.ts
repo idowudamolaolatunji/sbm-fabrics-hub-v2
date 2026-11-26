@@ -226,19 +226,17 @@ export function seoImageFileName(name: string, category: string, ext = "webp") {
   return `${base}-${suffix}.${ext}`;
 }
 
-// Three-state availability presentation used across the public site.
-export type AvailabilityState = "in_stock" | "out_of_stock" | "made_to_order";
+// Two-state availability presentation used across the public site.
+export type AvailabilityState = "in_stock" | "out_of_stock";
 
 export const AVAILABILITY_LABELS: Record<AvailabilityState, string> = {
   in_stock: "In stock",
   out_of_stock: "Out of stock",
-  made_to_order: "Made to order",
 };
 
 export const AVAILABILITY_SCHEMA_ORG: Record<AvailabilityState, string> = {
   in_stock: "https://schema.org/InStock",
   out_of_stock: "https://schema.org/OutOfStock",
-  made_to_order: "https://schema.org/PreOrder",
 };
 
 /* ------------------------------- Discounts -------------------------------- */

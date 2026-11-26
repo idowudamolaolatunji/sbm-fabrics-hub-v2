@@ -1,7 +1,7 @@
 // Plain, serialisable shapes shared by server data functions, server actions
 // and client components. (Mongo documents never cross the server boundary.)
 
-export type AvailabilityStatus = "in_stock" | "out_of_stock" | "made_to_order";
+export type AvailabilityStatus = "in_stock" | "out_of_stock";
 
 export type PublicProduct = {
   id: string;
@@ -114,4 +114,28 @@ export type AdminOrder = {
   paymentChannel: string | null;
   paidAt: string | null;
   createdAt: string;
+};
+
+export type AnalyticsRange = "7d" | "30d" | "all";
+
+export type ProductSalesStat = {
+  productId: string;
+  name: string;
+  imageUrl: string | null;
+  unit: string | null;
+  unitsSold: number;
+  revenue: number; // naira
+  orders: number;
+};
+
+export type ProductViewStat = { productId: string; name: string; imageUrl: string | null; views: number };
+
+export type CustomerStat = { email: string; name: string; phone: string; orders: number; spent: number };
+
+export type AdminAnalytics = {
+  visitors: { unique: number; visits: number; today: number };
+  mostShopped: ProductSalesStat[];
+  leastShopped: ProductSalesStat[];
+  popular: ProductViewStat[];
+  topCustomers: CustomerStat[];
 };

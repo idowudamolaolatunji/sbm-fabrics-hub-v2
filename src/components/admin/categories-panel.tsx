@@ -11,12 +11,13 @@ import {
 } from "@/actions/categories";
 import { categoriesQuery } from "@/lib/queries";
 import { unwrap } from "@/lib/action-result";
+import { Pager, usePaged } from "@/components/admin/list-helpers";
 
 export function CategoriesPanel() {
   const qc = useQueryClient();
   const { data, isLoading } = useQuery(categoriesQuery);
   const categories = data?.categories ?? [];
-
+  const paged = usePaged(categories);
 
   const [newName, setNewName] = useState("");
   const [editId, setEditId] = useState<string | null>(null);
@@ -78,8 +79,11 @@ export function CategoriesPanel() {
       {isLoading ? (
         <div className="py-12 text-center"><Loader2 className="mx-auto h-6 w-6 animate-spin text-primary" /></div>
       ) : (
+        <>
         <ul className="divide-y divide-border overflow-hidden rounded-xl border border-border bg-card">
-          {categories.map((c, i) => (
+          {paged.items.map((c, idx) => {
+            const i = paged.start + idx; // position in the full list, for reordering
+            return (
             <li key={c.id} className="flex items-center gap-3 p-3">
               <div className="flex flex-col">
                 <button className="text-muted-foreground hover:text-primary disabled:opacity-30" onClick={() => move(i, -1)} disabled={i === 0} aria-label="Move up"><ArrowUp className="h-4 w-4" /></button>
@@ -99,9 +103,12 @@ export function CategoriesPanel() {
                 </>
               )}
             </li>
-          ))}
+            );
+          })}
           {categories.length === 0 && <li className="p-6 text-center text-muted-foreground">No categories yet.</li>}
         </ul>
+        <Pager {...paged} />
+        </>
       )}
     </div>
   );

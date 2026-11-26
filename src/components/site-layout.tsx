@@ -3,6 +3,7 @@ import { SiteHeader } from "@/components/site-header";
 import { SiteFooter } from "@/components/site-footer";
 import { FloatingWhatsApp } from "@/components/floating-whatsapp";
 import { CirclePopup } from "@/components/circle/circle-popup";
+import { VisitTracker } from "@/hooks/use-record-visit";
 
 export function SiteLayout({ children }: { children: ReactNode }) {
   return (
@@ -12,6 +13,7 @@ export function SiteLayout({ children }: { children: ReactNode }) {
       <SiteFooter />
       <FloatingWhatsApp />
       <CirclePopup />
+      <VisitTracker />
     </div>
   );
 }

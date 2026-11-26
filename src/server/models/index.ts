@@ -8,3 +8,4 @@ export { ContactMessage } from "./ContactMessage";
 export { EmailLog } from "./EmailLog";
 export { AdminUser } from "./AdminUser";
 export { Order } from "./Order";
+export { SiteVisit } from "./SiteVisit";

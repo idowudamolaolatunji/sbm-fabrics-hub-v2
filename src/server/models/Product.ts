@@ -1,7 +1,7 @@
 import { Schema, model, models, type InferSchemaType, type Model } from "mongoose";
 import { parsePriceText } from "../../lib/price";
 
-export const AVAILABILITY_VALUES = ["in_stock", "out_of_stock", "made_to_order"] as const;
+export const AVAILABILITY_VALUES = ["in_stock", "out_of_stock"] as const;
 
 const ProductSchema = new Schema(
   {

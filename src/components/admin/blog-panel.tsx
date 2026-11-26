@@ -23,6 +23,7 @@ import { uploadAdminImage } from "@/lib/upload-image";
 import { unwrap } from "@/lib/action-result";
 import { getAllPostsAdmin, createPost, updatePost, deletePost } from "@/actions/blog";
 import type { BlogPost, BlogStatus } from "@/lib/types";
+import { Pager, Thumb, usePaged } from "@/components/admin/list-helpers";
 
 const CATEGORY_OPTIONS = [
   "Ankara",
@@ -68,6 +69,7 @@ const adminPostsQuery = queryOptions({
 export function BlogPanel() {
   const qc = useQueryClient();
   const posts = useQuery(adminPostsQuery);
+  const paged = usePaged(posts.data?.posts ?? []);
 
   const empty = useMemo<FormState>(
     () => ({
@@ -167,16 +169,12 @@ export function BlogPanel() {
       {posts.isLoading ? (
         <div className="py-16 text-center"><Loader2 className="mx-auto h-6 w-6 animate-spin text-primary" /></div>
       ) : (
+        <>
         <div className="overflow-hidden rounded-xl border border-border bg-card">
           <ul className="divide-y divide-border">
-            {posts.data?.posts.map((p) => (
+            {paged.items.map((p) => (
               <li key={p.id} className="flex flex-wrap items-center gap-4 p-4">
-                <div className="h-14 w-20 shrink-0 overflow-hidden rounded-md bg-secondary">
-                  {p.featuredImageUrl && (
-                    // eslint-disable-next-line @next/next/no-img-element
-                    <img src={p.featuredImageUrl} alt={p.title} loading="lazy" decoding="async" className="h-full w-full object-cover" />
-                  )}
-                </div>
+                <Thumb src={p.featuredImageUrl} alt={p.title} className="h-14 w-20" />
                 <div className="min-w-0 flex-1">
                   <p className="truncate font-medium text-foreground">{p.title}</p>
                   <p className="text-sm text-muted-foreground">
@@ -215,6 +213,8 @@ export function BlogPanel() {
             )}
           </ul>
         </div>
+        <Pager {...paged} />
+        </>
       )}
 
       <Dialog open={open} onOpenChange={setOpen}>

@@ -13,6 +13,7 @@ import { canBuyOnline } from "@/lib/cart";
 import { productQuery, recommendationsQuery } from "@/lib/queries";
 import { productImageAlt, productImageCaption, AVAILABILITY_LABELS } from "@/lib/site";
 import { canOptimize } from "@/lib/image";
+import { useRecordVisit } from "@/hooks/use-record-visit";
 
 const TRUST = [
   { icon: ShieldCheck, label: "Quality-checked" },
@@ -23,6 +24,7 @@ const TRUST = [
 export function ProductDetailView({ productId }: { productId: string }) {
   const { data } = useSuspenseQuery(productQuery(productId));
   const { data: recData } = useSuspenseQuery(recommendationsQuery(productId));
+  useRecordVisit(productId);
   const product = data.product!;
   const [quantity, setQuantity] = useState(product.minimumOrderQuantity);
   const recommended = recData.products.filter((p) => !!p.imageUrl);
@@ -95,9 +97,7 @@ export function ProductDetailView({ productId }: { productId: string }) {
                 className={
                   soldOut
                     ? "rounded-full bg-foreground/85 px-2.5 py-1 text-[11px] font-semibold uppercase tracking-wide text-background"
-                    : availability === "made_to_order"
-                      ? "rounded-full bg-primary/90 px-2.5 py-1 text-[11px] font-semibold uppercase tracking-wide text-primary-foreground"
-                      : "rounded-full bg-accent/90 px-2.5 py-1 text-[11px] font-semibold uppercase tracking-wide text-accent-foreground"
+                    : "rounded-full bg-accent/90 px-2.5 py-1 text-[11px] font-semibold uppercase tracking-wide text-accent-foreground"
                 }
               >
                 {availability === "in_stock"

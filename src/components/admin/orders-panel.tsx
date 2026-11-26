@@ -1,9 +1,11 @@
 "use client";
 
-import { useState } from "react";
-import { useQuery } from "@tanstack/react-query";
-import { ChevronDown, Loader2, MapPin, Phone, Mail, RefreshCw, ShoppingBag } from "lucide-react";
+import { useEffect, useState } from "react";
+import { keepPreviousData, useQuery } from "@tanstack/react-query";
+import { ChevronDown, Loader2, MapPin, Phone, Mail, RefreshCw, Search, ShoppingBag } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { PAGE_SIZE, Pager } from "@/components/admin/list-helpers";
 import { getAdminOrders } from "@/actions/orders";
 import { unwrap } from "@/lib/action-result";
 import { formatNaira, quantityLabel } from "@/lib/price";
@@ -31,11 +33,31 @@ const dateTime = (iso: string) =>
 /** Orders from online checkout, newest first. Paid orders are the ones to deliver. */
 export function OrdersPanel() {
   const [filter, setFilter] = useState<Filter>("paid");
+  const [search, setSearch] = useState("");
+  const [query, setQuery] = useState("");
+  const [page, setPage] = useState(1);
+
+  // Search the server once typing pauses, starting again from page 1.
+  useEffect(() => {
+    const t = setTimeout(() => setQuery(search.trim()), 300);
+    return () => clearTimeout(t);
+  }, [search]);
+  useEffect(() => setPage(1), [filter, query]);
+
   const { data, isLoading, isFetching, refetch } = useQuery({
-    queryKey: ["admin-orders", filter],
-    queryFn: async () => unwrap(await getAdminOrders({ status: filter })),
+    queryKey: ["admin-orders", filter, query, page],
+    queryFn: async () => unwrap(await getAdminOrders({ status: filter, search: query, page, pageSize: PAGE_SIZE })),
+    placeholderData: keepPreviousData,
   });
   const orders = data?.orders ?? [];
+  const pager = {
+    page: data?.page ?? 1,
+    pages: data?.pages ?? 1,
+    setPage,
+    start: ((data?.page ?? 1) - 1) * PAGE_SIZE,
+    total: data?.total ?? 0,
+    pageSize: PAGE_SIZE,
+  };
 
   return (
     <div>
@@ -65,19 +87,34 @@ export function OrdersPanel() {
         ))}
       </div>
 
+      <div className="relative mb-4">
+        <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+        <Input
+          type="search"
+          value={search}
+          onChange={(e) => setSearch(e.target.value)}
+          placeholder="Search by customer, email, phone, reference or product"
+          aria-label="Search orders"
+          className="h-11 pl-9"
+        />
+      </div>
+
       {isLoading ? (
         <div className="py-16 text-center"><Loader2 className="mx-auto h-6 w-6 animate-spin text-primary" /></div>
       ) : orders.length === 0 ? (
         <div className="rounded-xl border border-dashed border-border py-16 text-center">
           <ShoppingBag className="mx-auto h-8 w-8 text-muted-foreground" />
           <p className="mt-3 text-sm text-muted-foreground">
-            {filter === "all" ? "No orders yet." : `No ${filter} orders.`}
+            {query ? "No orders match your search." : filter === "all" ? "No orders yet." : `No ${filter} orders.`}
           </p>
         </div>
       ) : (
-        <ul className="space-y-3">
-          {orders.map((o) => <OrderRow key={o.id} order={o} />)}
-        </ul>
+        <>
+          <ul className="space-y-3">
+            {orders.map((o) => <OrderRow key={o.id} order={o} />)}
+          </ul>
+          <Pager {...pager} />
+        </>
       )}
     </div>
   );

@@ -62,9 +62,7 @@ export function ProductCard({ product }: { product: PublicProduct }) {
             className={
               soldOut
                 ? "absolute right-3 top-3 rounded-full bg-foreground/85 px-2.5 py-1 text-[11px] font-semibold uppercase tracking-wide text-background"
-                : availability === "made_to_order"
-                  ? "absolute right-3 top-3 rounded-full bg-primary/90 px-2.5 py-1 text-[11px] font-semibold uppercase tracking-wide text-primary-foreground"
-                  : "absolute right-3 top-3 rounded-full bg-accent/90 px-2.5 py-1 text-[11px] font-semibold uppercase tracking-wide text-accent-foreground"
+                : "absolute right-3 top-3 rounded-full bg-accent/90 px-2.5 py-1 text-[11px] font-semibold uppercase tracking-wide text-accent-foreground"
             }
           >
             {AVAILABILITY_LABELS[availability]}

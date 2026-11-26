@@ -1,12 +1,12 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { useEffect, useState, useTransition, type ComponentType } from "react";
 import { queryOptions, useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import {
   Plus, Pencil, Trash2, LogOut, Loader2, Upload, MessageSquare, Package,
-  FolderTree, Star, Megaphone, Settings, TrendingUp, Sparkles, BadgePercent, ScanSearch, Newspaper,
-  Users, ShoppingBag,
+  FolderTree, Settings, TrendingUp, Sparkles, BadgePercent, Newspaper,
+  Users, ShoppingBag, LayoutDashboard, Menu, Search,
 } from "lucide-react";
 import { BrandMark } from "@/components/brand-mark";
 import { Button } from "@/components/ui/button";
@@ -20,7 +20,7 @@ import {
 import {
   Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
 } from "@/components/ui/select";
-import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
+import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet";
 import {
   AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent,
   AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
@@ -43,19 +43,92 @@ import { TestimonialsPanel } from "@/components/admin/testimonials-panel";
 import { EnquiriesPanel } from "@/components/admin/enquiries-panel";
 import { BulkPricePanel } from "@/components/admin/bulk-price-panel";
 import { PromotionsPanel } from "@/components/admin/promotions-panel";
-import { AltTextPanel } from "@/components/admin/alt-text-panel";
 import { BannerPanel, BusinessPanel } from "@/components/admin/settings-panels";
 import { BlogPanel } from "@/components/admin/blog-panel";
 import { CirclePanel } from "@/components/admin/circle-panel";
 import { OrdersPanel } from "@/components/admin/orders-panel";
+import { AnalyticsPanel } from "@/components/admin/analytics-panel";
+import { Pager, Thumb, usePaged } from "@/components/admin/list-helpers";
 import { formatNaira, parsePriceText, quantityLabel, unitLabel } from "@/lib/price";
+import { cn } from "@/lib/utils";
+
+type Section =
+  | "home" | "products" | "orders" | "categories" | "pricing" | "promotions"
+  | "enquiries" | "testimonials" | "blog" | "circle" | "settings";
+
+const NAV: { value: Section; label: string; icon: ComponentType<{ className?: string }> }[] = [
+  { value: "home", label: "Home", icon: LayoutDashboard },
+  { value: "products", label: "Products", icon: Package },
+  { value: "orders", label: "Orders", icon: ShoppingBag },
+  { value: "categories", label: "Categories", icon: FolderTree },
+  { value: "pricing", label: "Bulk pricing", icon: TrendingUp },
+  { value: "promotions", label: "Promotions", icon: BadgePercent },
+  { value: "enquiries", label: "Enquiries", icon: MessageSquare },
+  { value: "testimonials", label: "Testimonials", icon: Sparkles },
+  { value: "blog", label: "Blog", icon: Newspaper },
+  { value: "circle", label: "Circle", icon: Users },
+  { value: "settings", label: "Settings", icon: Settings },
+];
+
+const isSection = (v: string | null): v is Section => NAV.some((n) => n.value === v);
+
+/** The open section lives in ?section= so a refresh or shared link opens the same page. */
+function useSection() {
+  const [section, setSection] = useState<Section>("home");
+  useEffect(() => {
+    const fromUrl = new URLSearchParams(window.location.search).get("section");
+    if (isSection(fromUrl)) setSection(fromUrl);
+  }, []);
+  function go(next: Section) {
+    setSection(next);
+    const url = new URL(window.location.href);
+    if (next === "home") url.searchParams.delete("section");
+    else url.searchParams.set("section", next);
+    window.history.replaceState(null, "", url);
+    window.scrollTo({ top: 0 });
+  }
+  return [section, go] as const;
+}
+
+function NavList({ section, onSelect }: { section: Section; onSelect: (s: Section) => void }) {
+  return (
+    <nav aria-label="Admin" className="flex-1 overflow-y-auto px-3 py-4">
+      <ul className="space-y-1">
+        {NAV.map(({ value, label, icon: Icon }) => (
+          <li key={value}>
+            <button
+              onClick={() => onSelect(value)}
+              aria-current={section === value ? "page" : undefined}
+              className={cn(
+                "flex min-h-11 w-full items-center gap-3 rounded-lg px-3 text-sm font-medium transition-colors",
+                section === value
+                  ? "bg-primary text-primary-foreground"
+                  : "text-foreground hover:bg-muted",
+              )}
+            >
+              <Icon className="h-4 w-4 shrink-0" /> {label}
+            </button>
+          </li>
+        ))}
+      </ul>
+    </nav>
+  );
+}
 
 const adminProductsQuery = queryOptions({
   queryKey: ["admin-products"],
   queryFn: async () => unwrap(await getAdminProducts()),
 });
 
-const AVAILABILITY_OPTIONS: AvailabilityState[] = ["in_stock", "out_of_stock", "made_to_order"];
+const AVAILABILITY_OPTIONS: AvailabilityState[] = ["in_stock", "out_of_stock"];
+
+const FLAG_FILTERS = {
+  all: { label: "Featured & visible: any", match: () => true },
+  featured: { label: "Featured", match: (p: PublicProduct) => p.isFeatured },
+  notFeatured: { label: "Not featured", match: (p: PublicProduct) => !p.isFeatured },
+  visible: { label: "Visible", match: (p: PublicProduct) => p.isVisible },
+  hidden: { label: "Hidden", match: (p: PublicProduct) => !p.isVisible },
+} satisfies Record<string, { label: string; match: (p: PublicProduct) => boolean }>;
 
 type FormState = {
   id?: string;
@@ -105,7 +178,22 @@ function Dashboard({ onSignOut }: { onSignOut: () => void }) {
   const [form, setForm] = useState<FormState>(emptyForm);
   const [uploading, setUploading] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState<PublicProduct | null>(null);
-
+  const [section, go] = useSection();
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [search, setSearch] = useState("");
+  const [categoryFilter, setCategoryFilter] = useState("all");
+  const [availabilityFilter, setAvailabilityFilter] = useState<"all" | AvailabilityStatus>("all");
+  const [flagFilter, setFlagFilter] = useState<keyof typeof FLAG_FILTERS>("all");
+  const allProducts = products.data?.products ?? [];
+  const query = search.trim().toLowerCase();
+  const filteredProducts = allProducts.filter(
+    (p) =>
+      (!query || p.name.toLowerCase().includes(query) || p.description.toLowerCase().includes(query)) &&
+      (categoryFilter === "all" || p.category === categoryFilter) &&
+      (availabilityFilter === "all" || p.availability === availabilityFilter) &&
+      FLAG_FILTERS[flagFilter].match(p),
+  );
+  const paged = usePaged(filteredProducts, `${query}|${categoryFilter}|${availabilityFilter}|${flagFilter}`);
 
   function invalidateProducts() {
     qc.invalidateQueries({ queryKey: ["admin-products"] });
@@ -188,154 +276,166 @@ function Dashboard({ onSignOut }: { onSignOut: () => void }) {
     }
   }
 
-  const tabTrigger = "shrink-0";
+  function select(next: Section) {
+    go(next);
+    setMenuOpen(false);
+  }
+
+  const current = NAV.find((n) => n.value === section)!;
 
   return (
-    <div className="min-h-screen bg-background">
-      <header className="sticky top-0 z-40 border-b border-border bg-card/90 backdrop-blur">
-        <div className="mx-auto flex h-16 max-w-6xl items-center justify-between gap-3 px-4 sm:px-6">
-          <div className="flex min-w-0 items-center gap-2.5">
-            <BrandMark className="h-8 w-8 shrink-0" />
-            <span className="truncate font-serif text-lg font-bold text-primary">Admin Dashboard</span>
-          </div>
-          <Button variant="outline" size="sm" onClick={onSignOut}><LogOut className="h-4 w-4" /> Sign out</Button>
+    <div className="min-h-screen bg-background lg:flex">
+      {/* Desktop side menu */}
+      <aside className="sticky top-0 hidden h-screen w-64 shrink-0 flex-col border-r border-border bg-card lg:flex">
+        <div className="flex h-16 items-center gap-2.5 border-b border-border px-5">
+          <BrandMark className="h-8 w-8 shrink-0" />
+          <span className="truncate font-serif text-lg font-bold text-primary">SBM Admin</span>
         </div>
-      </header>
+        <NavList section={section} onSelect={select} />
+        <div className="border-t border-border p-3">
+          <Button variant="outline" className="min-h-11 w-full" onClick={onSignOut}><LogOut className="h-4 w-4" /> Sign out</Button>
+        </div>
+      </aside>
 
-      <main className="mx-auto max-w-6xl px-4 py-8 sm:px-6">
-        <Tabs defaultValue="products">
-          <TabsList className="flex h-auto w-full flex-wrap justify-start gap-1">
-            <TabsTrigger value="products" className={tabTrigger}><Package className="h-4 w-4" /> Products</TabsTrigger>
-            <TabsTrigger value="orders" className={tabTrigger}><ShoppingBag className="h-4 w-4" /> Orders</TabsTrigger>
-            <TabsTrigger value="categories" className={tabTrigger}><FolderTree className="h-4 w-4" /> Categories</TabsTrigger>
-            <TabsTrigger value="featured" className={tabTrigger}><Star className="h-4 w-4" /> Featured</TabsTrigger>
-            <TabsTrigger value="pricing" className={tabTrigger}><TrendingUp className="h-4 w-4" /> Bulk pricing</TabsTrigger>
-            <TabsTrigger value="promotions" className={tabTrigger}><BadgePercent className="h-4 w-4" /> Promotions</TabsTrigger>
-            <TabsTrigger value="seo" className={tabTrigger}><ScanSearch className="h-4 w-4" /> Alt text</TabsTrigger>
-            <TabsTrigger value="enquiries" className={tabTrigger}><MessageSquare className="h-4 w-4" /> Enquiries</TabsTrigger>
-            <TabsTrigger value="testimonials" className={tabTrigger}><Sparkles className="h-4 w-4" /> Testimonials</TabsTrigger>
-          <TabsTrigger value="blog" className={tabTrigger}><Newspaper className="h-4 w-4" /> Blog</TabsTrigger>
-          <TabsTrigger value="circle" className={tabTrigger}><Users className="h-4 w-4" /> Circle</TabsTrigger>
-          <TabsTrigger value="banner" className={tabTrigger}><Megaphone className="h-4 w-4" /> Banner</TabsTrigger>
-            <TabsTrigger value="business" className={tabTrigger}><Settings className="h-4 w-4" /> Business</TabsTrigger>
-          </TabsList>
+      {/* Mobile side menu */}
+      <Sheet open={menuOpen} onOpenChange={setMenuOpen}>
+        <SheetContent side="left" className="flex w-72 flex-col gap-0 p-0">
+          <div className="flex h-16 items-center gap-2.5 border-b border-border px-5">
+            <BrandMark className="h-8 w-8 shrink-0" />
+            <SheetTitle className="truncate font-serif text-lg font-bold text-primary">SBM Admin</SheetTitle>
+          </div>
+          <NavList section={section} onSelect={select} />
+          <div className="border-t border-border p-3">
+            <Button variant="outline" className="min-h-11 w-full" onClick={onSignOut}><LogOut className="h-4 w-4" /> Sign out</Button>
+          </div>
+        </SheetContent>
+      </Sheet>
 
-          {/* Products */}
-          <TabsContent value="products" className="mt-6">
-            <div className="mb-5 flex items-center justify-between gap-3">
-              <h2 className="font-serif text-xl font-bold text-foreground">
-                Products {products.data && <span className="text-muted-foreground">({products.data.products.length})</span>}
-              </h2>
-              <Button onClick={openAdd}><Plus className="h-4 w-4" /> Add product</Button>
+      <div className="min-w-0 flex-1">
+        <header className="sticky top-0 z-40 flex h-16 items-center gap-3 border-b border-border bg-card/90 px-4 backdrop-blur lg:hidden">
+          <Button variant="ghost" size="icon" className="h-11 w-11" onClick={() => setMenuOpen(true)} aria-label="Open menu">
+            <Menu className="h-5 w-5" />
+          </Button>
+          <span className="truncate font-serif text-lg font-bold text-primary">{current.label}</span>
+        </header>
+
+        <main className="mx-auto max-w-5xl px-4 py-8 sm:px-6">
+          {section === "home" && <AnalyticsPanel />}
+
+          {section === "products" && (
+            <>
+              <div className="mb-5 flex items-center justify-between gap-3">
+                <h2 className="font-serif text-xl font-bold text-foreground">
+                  Products {products.data && <span className="text-muted-foreground">({products.data.products.length})</span>}
+                </h2>
+                <Button onClick={openAdd}><Plus className="h-4 w-4" /> Add product</Button>
+              </div>
+
+              <div className="mb-4 grid gap-2 sm:grid-cols-2 lg:grid-cols-[1fr_auto_auto_auto]">
+                <div className="relative">
+                  <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+                  <Input
+                    type="search"
+                    value={search}
+                    onChange={(e) => setSearch(e.target.value)}
+                    placeholder="Search products"
+                    aria-label="Search products"
+                    className="h-11 pl-9"
+                  />
+                </div>
+                <Select value={categoryFilter} onValueChange={setCategoryFilter}>
+                  <SelectTrigger className="h-11 lg:w-44" aria-label="Filter by category"><SelectValue /></SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="all">All categories</SelectItem>
+                    {categoryNames.map((c) => <SelectItem key={c} value={c}>{c}</SelectItem>)}
+                  </SelectContent>
+                </Select>
+                <Select value={availabilityFilter} onValueChange={(v) => setAvailabilityFilter(v as typeof availabilityFilter)}>
+                  <SelectTrigger className="h-11 lg:w-40" aria-label="Filter by availability"><SelectValue /></SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="all">Any availability</SelectItem>
+                    {AVAILABILITY_OPTIONS.map((a) => <SelectItem key={a} value={a}>{AVAILABILITY_LABELS[a]}</SelectItem>)}
+                  </SelectContent>
+                </Select>
+                <Select value={flagFilter} onValueChange={(v) => setFlagFilter(v as typeof flagFilter)}>
+                  <SelectTrigger className="h-11 lg:w-52" aria-label="Filter by featured or visible"><SelectValue /></SelectTrigger>
+                  <SelectContent>
+                    {Object.entries(FLAG_FILTERS).map(([value, f]) => <SelectItem key={value} value={value}>{f.label}</SelectItem>)}
+                  </SelectContent>
+                </Select>
+              </div>
+
+              {products.isLoading ? (
+                <div className="py-16 text-center"><Loader2 className="mx-auto h-6 w-6 animate-spin text-primary" /></div>
+              ) : filteredProducts.length === 0 ? (
+                <div className="rounded-xl border border-dashed border-border py-16 text-center text-sm text-muted-foreground">
+                  {allProducts.length === 0 ? "No products yet." : "No products match your search."}
+                </div>
+              ) : (
+                <>
+                  <div className="overflow-hidden rounded-xl border border-border bg-card">
+                    <ul className="divide-y divide-border">
+                      {paged.items.map((p) => (
+                        <li key={p.id} className="flex flex-wrap items-center gap-4 p-4">
+                          <Thumb src={p.imageUrl} alt={productImageAlt(p.name, p.category)} className="h-16 w-14" />
+                          <div className="min-w-0 flex-1">
+                            <p className="truncate font-medium text-foreground">{p.name}</p>
+                            <p className="text-sm text-muted-foreground">{p.category} · {p.priceText}</p>
+                          </div>
+                          <div className="flex items-center gap-3">
+                            <Select
+                              value={p.availability}
+                              onValueChange={(v) => quickUpdate.mutate({ ...p, availability: v as AvailabilityStatus })}
+                            >
+                              <SelectTrigger className="h-8 w-36 text-xs"><SelectValue /></SelectTrigger>
+                              <SelectContent>
+                                {AVAILABILITY_OPTIONS.map((a) => (
+                                  <SelectItem key={a} value={a}>{AVAILABILITY_LABELS[a]}</SelectItem>
+                                ))}
+                              </SelectContent>
+                            </Select>
+                            <label className="hidden items-center gap-2 text-xs text-muted-foreground sm:flex">
+                              <Switch
+                                checked={p.isFeatured}
+                                onCheckedChange={(v) => quickUpdate.mutate({ ...p, isFeatured: v })}
+                              /> Featured
+                            </label>
+                            <label className="hidden items-center gap-2 text-xs text-muted-foreground sm:flex">
+                              <Switch
+                                checked={p.isVisible}
+                                onCheckedChange={(v) => quickUpdate.mutate({ ...p, isVisible: v })}
+                              /> Visible
+                            </label>
+                            <Button variant="ghost" size="icon" onClick={() => openEdit(p)} aria-label="Edit"><Pencil className="h-4 w-4" /></Button>
+                            <Button variant="ghost" size="icon" onClick={() => setDeleteTarget(p)} aria-label="Delete"><Trash2 className="h-4 w-4 text-destructive" /></Button>
+                          </div>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                  <Pager {...paged} />
+                </>
+              )}
+            </>
+          )}
+
+          {section === "orders" && <OrdersPanel />}
+          {section === "categories" && <CategoriesPanel />}
+          {section === "pricing" && <BulkPricePanel />}
+          {section === "promotions" && <PromotionsPanel />}
+          {section === "enquiries" && <EnquiriesPanel />}
+          {section === "testimonials" && <TestimonialsPanel />}
+          {section === "blog" && <BlogPanel />}
+          {section === "circle" && <CirclePanel />}
+
+          {section === "settings" && (
+            <div className="space-y-10">
+              <BusinessPanel />
+              <div className="border-t border-border pt-10"><BannerPanel /></div>
             </div>
-
-            {products.isLoading ? (
-              <div className="py-16 text-center"><Loader2 className="mx-auto h-6 w-6 animate-spin text-primary" /></div>
-            ) : (
-              <div className="overflow-hidden rounded-xl border border-border bg-card">
-                <ul className="divide-y divide-border">
-                  {products.data?.products.map((p) => (
-                    <li key={p.id} className="flex flex-wrap items-center gap-4 p-4">
-                      <div className="h-16 w-14 shrink-0 overflow-hidden rounded-md bg-[var(--indigo-deep)]">
-                        {/* eslint-disable-next-line @next/next/no-img-element */}
-                        {p.imageUrl && <img src={p.imageUrl} alt={productImageAlt(p.name, p.category)} loading="lazy" decoding="async" className="h-full w-full object-cover" />}
-                      </div>
-                      <div className="min-w-0 flex-1">
-                        <p className="truncate font-medium text-foreground">{p.name}</p>
-                        <p className="text-sm text-muted-foreground">{p.category} · {p.priceText}</p>
-                      </div>
-                      <div className="flex items-center gap-3">
-                        <Select
-                          value={p.availability}
-                          onValueChange={(v) => quickUpdate.mutate({ ...p, availability: v as AvailabilityStatus })}
-                        >
-                          <SelectTrigger className="h-8 w-36 text-xs"><SelectValue /></SelectTrigger>
-                          <SelectContent>
-                            {AVAILABILITY_OPTIONS.map((a) => (
-                              <SelectItem key={a} value={a}>{AVAILABILITY_LABELS[a]}</SelectItem>
-                            ))}
-                          </SelectContent>
-                        </Select>
-                        <label className="hidden items-center gap-2 text-xs text-muted-foreground sm:flex">
-                          <Switch
-                            checked={p.isFeatured}
-                            onCheckedChange={(v) => quickUpdate.mutate({ ...p, isFeatured: v })}
-                          /> Featured
-                        </label>
-                        <label className="hidden items-center gap-2 text-xs text-muted-foreground sm:flex">
-                          <Switch
-                            checked={p.isVisible}
-                            onCheckedChange={(v) => quickUpdate.mutate({ ...p, isVisible: v })}
-                          /> Visible
-                        </label>
-                        <Button variant="ghost" size="icon" onClick={() => openEdit(p)} aria-label="Edit"><Pencil className="h-4 w-4" /></Button>
-                        <Button variant="ghost" size="icon" onClick={() => setDeleteTarget(p)} aria-label="Delete"><Trash2 className="h-4 w-4 text-destructive" /></Button>
-                      </div>
-                    </li>
-                  ))}
-                </ul>
-              </div>
-            )}
-          </TabsContent>
-
-          {/* Categories */}
-          <TabsContent value="categories" className="mt-6"><CategoriesPanel /></TabsContent>
-
-          {/* Featured */}
-          <TabsContent value="featured" className="mt-6">
-            <h2 className="mb-1 font-serif text-xl font-bold text-foreground">Featured products</h2>
-            <p className="mb-5 text-sm text-muted-foreground">Choose which products appear in the Featured section on the homepage.</p>
-            {products.isLoading ? (
-              <div className="py-16 text-center"><Loader2 className="mx-auto h-6 w-6 animate-spin text-primary" /></div>
-            ) : (
-              <div className="overflow-hidden rounded-xl border border-border bg-card">
-                <ul className="divide-y divide-border">
-                  {products.data?.products.map((p) => (
-                    <li key={p.id} className="flex items-center gap-4 p-4">
-                      <div className="h-12 w-10 shrink-0 overflow-hidden rounded bg-[var(--indigo-deep)]">
-                        {/* eslint-disable-next-line @next/next/no-img-element */}
-                        {p.imageUrl && <img src={p.imageUrl} alt={productImageAlt(p.name, p.category)} loading="lazy" decoding="async" className="h-full w-full object-cover" />}
-                      </div>
-                      <div className="min-w-0 flex-1">
-                        <p className="truncate font-medium text-foreground">{p.name}</p>
-                        <p className="text-sm text-muted-foreground">{p.category}</p>
-                      </div>
-                      <label className="flex items-center gap-2 text-xs text-muted-foreground">
-                        <Switch checked={p.isFeatured} onCheckedChange={(v) => quickUpdate.mutate({ ...p, isFeatured: v })} /> Featured
-                      </label>
-                    </li>
-                  ))}
-                </ul>
-              </div>
-            )}
-          </TabsContent>
-
-          {/* Bulk pricing */}
-          <TabsContent value="pricing" className="mt-6"><BulkPricePanel /></TabsContent>
-
-          <TabsContent value="promotions" className="mt-6"><PromotionsPanel /></TabsContent>
-
-          <TabsContent value="seo" className="mt-6"><AltTextPanel /></TabsContent>
-
-          {/* Enquiries */}
-          <TabsContent value="enquiries" className="mt-6"><EnquiriesPanel /></TabsContent>
-
-          {/* Testimonials */}
-          <TabsContent value="testimonials" className="mt-6"><TestimonialsPanel /></TabsContent>
-
-          <TabsContent value="blog" className="mt-6"><BlogPanel /></TabsContent>
-
-          <TabsContent value="circle" className="mt-6"><CirclePanel /></TabsContent>
-
-          <TabsContent value="orders" className="mt-6"><OrdersPanel /></TabsContent>
-
-          {/* Banner */}
-          <TabsContent value="banner" className="mt-6"><BannerPanel /></TabsContent>
-
-          {/* Business */}
-          <TabsContent value="business" className="mt-6"><BusinessPanel /></TabsContent>
-        </Tabs>
-      </main>
+          )}
+        </main>
+      </div>
 
       {/* Add / edit dialog */}
       <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
