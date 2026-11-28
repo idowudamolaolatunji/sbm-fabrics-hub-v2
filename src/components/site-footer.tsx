@@ -5,6 +5,7 @@ import { Instagram, MessageCircle, Mail, MapPin } from "lucide-react";
 import { BrandMark } from "@/components/brand-mark";
 import { SITE, buildWhatsAppLink } from "@/lib/site";
 import { useSiteSettings } from "@/lib/use-site-data";
+import { POLICIES } from "@/lib/policies";
 
 export function SiteFooter() {
   const { whatsappNumber, contactEmail, businessAddress } = useSiteSettings();
@@ -74,7 +75,15 @@ export function SiteFooter() {
       <div className="relative border-t border-primary-foreground/15">
         <div className="mx-auto flex max-w-6xl flex-col gap-1 px-4 py-5 text-xs text-primary-foreground/60 sm:flex-row sm:items-center sm:justify-between sm:px-6">
           <p>© {new Date().getFullYear()} SBM Fabrics Hub. All rights reserved.</p>
-          <p>Wholesale & retail · Nigeria</p>
+          <ul className="flex flex-wrap gap-x-4 gap-y-1">
+            {POLICIES.map((p) => (
+              <li key={p.slug}>
+                <Link href={`/${p.slug}`} className="hover:text-accent">
+                  {p.title}
+                </Link>
+              </li>
+            ))}
+          </ul>
         </div>
       </div>
     </footer>

@@ -6,7 +6,17 @@ import { SITE_URL, absoluteUrl } from "@/lib/site-url";
 // Generated per request from live data (never at build time).
 export const dynamic = "force-dynamic";
 
-const ROUTES = ["/", "/shop", "/blog", "/about", "/contact"];
+const ROUTES = [
+  "/",
+  "/shop",
+  "/blog",
+  "/about",
+  "/contact",
+  "/terms",
+  "/privacy",
+  "/delivery-policy",
+  "/refund-policy",
+];
 
 export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   const [{ products }, { posts }] = await Promise.all([getPublicProducts(), getPublishedPosts()]);

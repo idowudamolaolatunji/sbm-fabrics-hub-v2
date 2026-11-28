@@ -23,8 +23,8 @@ export const EMAIL_CONFIG = {
   replyTo: "hello@sbmfabricshub.com",
   ownerInbox: "hello@sbmfabricshub.com",
   whatsappNumber: "2347034501419",
-  instagramHandle: "de_sbm_fabrics_hub",
-  instagramUrl: "https://instagram.com/de_sbm_fabrics_hub",
+  instagramHandle: "sbmfabricshub",
+  instagramUrl: "https://instagram.com/sbmfabricshub",
 } as const;
 
 // ── Brand palette ──────────────────────────────────────────────────────────

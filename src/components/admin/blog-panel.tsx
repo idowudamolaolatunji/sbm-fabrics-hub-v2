@@ -24,6 +24,7 @@ import { unwrap } from "@/lib/action-result";
 import { getAllPostsAdmin, createPost, updatePost, deletePost } from "@/actions/blog";
 import type { BlogPost, BlogStatus } from "@/lib/types";
 import { Pager, Thumb, usePaged } from "@/components/admin/list-helpers";
+import { RichTextEditor } from "@/components/admin/rich-text-editor";
 
 const CATEGORY_OPTIONS = [
   "Ankara",
@@ -323,18 +324,12 @@ export function BlogPanel() {
             </div>
 
             <div>
-              <Label htmlFor="b-content">Content (HTML)</Label>
-              <Textarea
+              <Label htmlFor="b-content">Content</Label>
+              <RichTextEditor
                 id="b-content"
                 value={form.content}
-                rows={14}
-                onChange={(e) => setForm((f) => ({ ...f, content: e.target.value }))}
-                className="mt-1.5 font-mono text-xs"
-                placeholder="<p>Write in HTML. Use &lt;h2&gt;, &lt;p&gt;, &lt;ul&gt;, &lt;strong&gt;…</p>"
+                onChange={(content) => setForm((f) => ({ ...f, content }))}
               />
-              <p className="mt-1 text-xs text-muted-foreground">
-                HTML is rendered directly. Use headings, paragraphs, lists, and links.
-              </p>
             </div>
 
             <details className="rounded-md border border-border p-3">

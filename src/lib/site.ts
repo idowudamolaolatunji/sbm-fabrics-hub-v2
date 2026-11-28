@@ -9,8 +9,8 @@ export const SITE = {
   // Local display + tel: href for click-to-call.
   phoneDisplay: "0703 450 1419",
   phoneHref: "+2347034501419",
-  instagramHandle: "de_sbm_fabrics_hub",
-  instagramUrl: "https://instagram.com/de_sbm_fabrics_hub",
+  instagramHandle: "sbmfabricshub",
+  instagramUrl: "https://instagram.com/sbmfabricshub",
   email: "hello@sbmfabricshub.com",
 } as const;
 

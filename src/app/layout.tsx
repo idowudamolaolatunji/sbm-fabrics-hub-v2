@@ -44,7 +44,7 @@ const STORE_JSON_LD = {
   name: "SBM Fabrics Hub",
   description:
     "Exclusive Ankara, Aso-ebi, Men's fabric, silk, linen and Austrian lace. Wholesale and retail in Nigeria.",
-  sameAs: ["https://instagram.com/de_sbm_fabrics_hub"],
+  sameAs: ["https://instagram.com/sbmfabricshub"],
 };
 
 export default function RootLayout({ children }: { children: ReactNode }) {
