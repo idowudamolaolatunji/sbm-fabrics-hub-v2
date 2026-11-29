@@ -5,7 +5,7 @@ import { SiteSettings } from "@/server/models/SiteSettings";
 import { formatNaira, quantityLabel } from "@/lib/price";
 
 /**
- * Emails the shop owner the new paid order and delivery details. Customers get no email
+ * Emails the shop owner's Gmail (EMAIL_CONFIG.ordersInbox) the new paid order and delivery details. Customers get no email
  * from us: Paystack already sends them a receipt (the boss's call, 22 Nov 2026). Only called by the request that actually flipped the order to "paid", so a retried
  * Paystack webhook or a refreshed callback page never sends twice. Best-effort: a failed
  * email is logged to EmailLog and never undoes or blocks the payment.
@@ -57,7 +57,7 @@ export async function sendOrderPaidEmails(orderId: string): Promise<void> {
 
     const internal = orderPaidInternalEmail(data, ctx);
     await sendBrandedEmail({
-      to: settings?.contactEmail || EMAIL_CONFIG.ownerInbox,
+      to: EMAIL_CONFIG.ordersInbox,
       replyTo: data.customer.email,
       template: "order-paid-internal",
       ...internal,

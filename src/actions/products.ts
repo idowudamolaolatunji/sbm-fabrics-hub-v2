@@ -170,8 +170,7 @@ export async function createProduct(input: unknown) {
 export async function updateProduct(input: unknown) {
   return adminAction(async () => {
     const values = updateInput.parse(input);
-    // Read prior state so we only alert on a real transition to out-of-stock.
-    const prior = await Product.findById(values.id).select("availability discountPercent").lean();
+    const prior = await Product.findById(values.id).select("discountPercent").lean();
     if (!prior) throw new UserFacingError("Product not found");
 
     // The edit dialog / quick toggles don't send `discountPercent`; keep any
@@ -195,30 +194,9 @@ export async function updateProduct(input: unknown) {
         },
       },
     );
+    // No email when the admin marks something out of stock themselves; only automatic
+    // sell-outs after a paid order email the owner (src/server/stock.ts).
     revalidateSite();
-
-    // Lightweight activity-log email when a product is newly marked out of stock.
-    if (pricing.availability === "out_of_stock" && prior.availability !== "out_of_stock") {
-      try {
-        const { sendBrandedEmail, stockAlertEmail, EMAIL_CONFIG } = await import("@/server/email");
-        const settings = await SiteSettings.findOne({ singleton: true })
-          .select("contactEmail whatsappNumber")
-          .lean();
-        const ctx = {
-          whatsappNumber: settings?.whatsappNumber || EMAIL_CONFIG.whatsappNumber,
-          instagramHandle: EMAIL_CONFIG.instagramHandle,
-          instagramUrl: EMAIL_CONFIG.instagramUrl,
-        };
-        const mail = stockAlertEmail({ productName: values.name, status: "Out of stock" }, ctx);
-        await sendBrandedEmail({
-          to: settings?.contactEmail || EMAIL_CONFIG.ownerInbox,
-          template: "stock-alert",
-          ...mail,
-        });
-      } catch {
-        // Best-effort; the stock change is already saved.
-      }
-    }
     return undefined;
   }, "Could not update product");
 }

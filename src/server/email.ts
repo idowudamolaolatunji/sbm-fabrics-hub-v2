@@ -22,6 +22,8 @@ export const EMAIL_CONFIG = {
   fromAddress: process.env.EMAIL_FROM || "hello@sbmfabricshub.com",
   replyTo: "hello@sbmfabricshub.com",
   ownerInbox: "hello@sbmfabricshub.com",
+  // Paid-order and stock emails go to the owner's Gmail (the boss's call, 29 Nov 2026).
+  ordersInbox: process.env.ORDERS_INBOX || "saadat.muhammed29@gmail.com",
   whatsappNumber: "2347034501419",
   instagramHandle: "sbmfabricshub",
   instagramUrl: "https://instagram.com/sbmfabricshub",

@@ -49,5 +49,5 @@ async function emailLowStock(productName: string, stockLabel: string, soldOut: b
     instagramUrl: EMAIL_CONFIG.instagramUrl,
   };
   const mail = lowStockEmail({ productName, stockLabel, soldOut }, ctx);
-  await sendBrandedEmail({ to: settings?.contactEmail || EMAIL_CONFIG.ownerInbox, template: "low-stock", ...mail });
+  await sendBrandedEmail({ to: EMAIL_CONFIG.ordersInbox, template: "low-stock", ...mail });
 }
