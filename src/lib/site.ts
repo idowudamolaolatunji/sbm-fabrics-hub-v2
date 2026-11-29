@@ -238,19 +238,3 @@ export const AVAILABILITY_SCHEMA_ORG: Record<AvailabilityState, string> = {
   in_stock: "https://schema.org/InStock",
   out_of_stock: "https://schema.org/OutOfStock",
 };
-
-/* ------------------------------- Discounts -------------------------------- */
-// Apply a percentage discount to a free-text price (e.g. "₦45,000 / yard"),
-// preserving the currency symbol and any units. Returns null if no number is
-// found or the percentage is out of the valid 1-99 range. Used on the server
-// to store the sale price and in the admin UI for a live preview.
-export function applyDiscountToPriceText(priceText: string, percent: number): string | null {
-  if (!Number.isFinite(percent) || percent <= 0 || percent >= 100) return null;
-  const match = priceText.match(/[\d][\d,]*(\.\d+)?/);
-  if (!match) return null;
-  const current = Number(match[0].replace(/,/g, ""));
-  if (!Number.isFinite(current) || current <= 0) return null;
-  const next = Math.max(0, Math.round(current * (1 - percent / 100)));
-  const formatted = next.toLocaleString("en-US");
-  return priceText.slice(0, match.index) + formatted + priceText.slice(match.index! + match[0].length);
-}

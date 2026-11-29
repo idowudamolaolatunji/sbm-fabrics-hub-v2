@@ -34,7 +34,10 @@ export async function sendOrderPaidEmails(orderId: string): Promise<void> {
         quantityLabel: `${quantityLabel(i.quantity, i.unit ?? null)} × ${formatNaira(i.unitPrice)}`,
         lineTotal: formatNaira(i.lineTotal),
       })),
-      total: formatNaira(order.subtotal),
+      delivery: order.delivery?.title
+        ? { title: order.delivery.title, fee: order.delivery.fee ? formatNaira(order.delivery.fee) : "Free" }
+        : null,
+      total: formatNaira(order.subtotal + (order.delivery?.fee ?? 0)),
       paidAt: (order.paidAt ?? new Date()).toLocaleString("en-NG", {
         timeZone: "Africa/Lagos",
         day: "numeric",

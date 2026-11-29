@@ -2,12 +2,12 @@
 
 import { z } from "zod";
 import type { FilterQuery } from "mongoose";
-import { Order, type OrderDoc } from "@/server/models/Order";
+import { FULFILLMENT_STATUSES, Order, type OrderDoc } from "@/server/models/Order";
 import { toAdminOrder } from "@/server/mappers";
-import { adminAction } from "@/server/admin-action";
+import { UserFacingError, adminAction, objectIdSchema } from "@/server/admin-action";
 
 const listInput = z.object({
-  status: z.enum(["all", "paid", "pending", "failed"]).default("all"),
+  fulfillment: z.enum(["all", ...FULFILLMENT_STATUSES]).default("all"),
   search: z.string().trim().max(100).default(""),
   page: z.number().int().min(1).default(1),
   pageSize: z.number().int().min(1).max(100).default(20),
@@ -16,14 +16,18 @@ const listInput = z.object({
 const escapeRegExp = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
 /**
- * Admin: one page of orders, newest first, optionally one status. `search` matches the
- * reference, customer name, email, phone (ignoring spaces and dashes) or a product in the order.
+ * Admin: one page of paid orders, newest first, optionally one fulfilment status. Unpaid and
+ * failed checkouts stay in the database but never show here. `search` matches the reference,
+ * customer name, email, phone (ignoring spaces and dashes) or a product in the order.
  */
 export async function getAdminOrders(input: unknown) {
   return adminAction(async () => {
-    const { status, search, page, pageSize } = listInput.parse(input ?? {});
+    const { fulfillment, search, page, pageSize } = listInput.parse(input ?? {});
 
-    const filter: FilterQuery<OrderDoc> = status === "all" ? {} : { status };
+    const filter: FilterQuery<OrderDoc> = { status: "paid" };
+    // Paid orders from before fulfilment existed have no field yet; they count as pending.
+    if (fulfillment === "pending") filter.fulfillment = { $in: ["pending", null] };
+    else if (fulfillment !== "all") filter.fulfillment = fulfillment;
     if (search) {
       const text = new RegExp(escapeRegExp(search), "i");
       const or: FilterQuery<OrderDoc>[] = [
@@ -48,4 +52,16 @@ export async function getAdminOrders(input: unknown) {
       .lean();
     return { orders: rows.map(toAdminOrder), total, page: current, pages, pageSize };
   }, "Could not load orders");
+}
+
+/** Admin: mark a paid order pending, fulfilled or returned. */
+export async function updateOrderFulfillment(input: unknown) {
+  return adminAction(async () => {
+    const { id, fulfillment } = z
+      .object({ id: objectIdSchema, fulfillment: z.enum(FULFILLMENT_STATUSES) })
+      .parse(input);
+    const result = await Order.updateOne({ _id: id, status: "paid" }, { $set: { fulfillment } });
+    if (!result.matchedCount) throw new UserFacingError("Order not found");
+    return undefined;
+  }, "Could not update order");
 }

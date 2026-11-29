@@ -14,8 +14,7 @@ import {
   objectIdSchema,
   revalidateSite,
 } from "@/server/admin-action";
-import { applyDiscountToPriceText } from "@/lib/site";
-import { parsePriceText } from "@/lib/price";
+import { isSoldOut } from "@/lib/stock";
 import type { ActionResult } from "@/lib/action-result";
 
 /* ------------------------------- Public reads ------------------------------ */
@@ -99,12 +98,26 @@ export async function submitContactMessage(input: unknown): Promise<ActionResult
 const productInput = z.object({
   name: z.string().trim().min(1, "Name is required").max(150),
   category: z.string().trim().min(1, "Category is required").max(60),
-  priceText: z
+  price: z
+    .number({ invalid_type_error: "Price is required" })
+    .positive("Price must be more than ₦0")
+    .max(1_000_000_000),
+  // "yard", "set"… blank means sold per item.
+  priceUnit: z
     .string()
     .trim()
-    .min(1, "Price is required")
-    .max(60)
-    .refine((text) => parsePriceText(text) !== null, "Price needs an amount, e.g. ₦8,500 / yard"),
+    .toLowerCase()
+    .max(30)
+    .nullable()
+    .optional()
+    .transform((u) => u || null),
+  minimumOrderQuantity: z
+    .number({ invalid_type_error: "Minimum order is required" })
+    .int("Minimum order must be a whole number")
+    .min(1, "Minimum order must be at least 1")
+    .max(999),
+  // Units in stock; null = not tracked.
+  stock: z.number().int("Stock must be a whole number").min(0).max(1_000_000).nullable().optional().default(null),
   description: z.string().trim().max(600).optional().default(""),
   imageUrl: z.string().trim().max(600).nullable().optional(),
   availability: z.enum(AVAILABILITY_VALUES).optional().default("in_stock"),
@@ -114,6 +127,20 @@ const productInput = z.object({
 });
 
 const updateInput = productInput.extend({ id: objectIdSchema });
+
+/** The price, unit, minimum and stock fields as stored; tracked stock that can't fill a minimum order forces out of stock. */
+function pricingFields(values: z.infer<typeof productInput>) {
+  const soldOut = values.stock != null && isSoldOut(values.stock, values.minimumOrderQuantity);
+  const availability = soldOut ? "out_of_stock" : values.availability;
+  return {
+    price: values.price,
+    priceUnit: values.priceUnit,
+    minimumOrderQuantity: values.minimumOrderQuantity,
+    stock: values.stock ?? null,
+    availability,
+    inStock: availability !== "out_of_stock",
+  };
+}
 
 export async function getAdminProducts() {
   return adminAction(async () => {
@@ -125,20 +152,15 @@ export async function getAdminProducts() {
 export async function createProduct(input: unknown) {
   return adminAction(async () => {
     const values = productInput.parse(input);
-    const discount = values.discountPercent ?? null;
-    const salePrice = discount ? applyDiscountToPriceText(values.priceText, discount) : null;
     await Product.create({
       name: values.name,
       category: values.category,
-      priceText: values.priceText,
+      ...pricingFields(values),
       description: values.description ?? "",
       imageUrl: values.imageUrl ?? null,
-      availability: values.availability,
-      inStock: values.availability !== "out_of_stock",
       isFeatured: values.isFeatured,
       isVisible: values.isVisible,
-      discountPercent: salePrice ? discount : null,
-      salePriceText: salePrice,
+      discountPercent: values.discountPercent ?? null,
     });
     revalidateSite();
     return undefined;
@@ -153,11 +175,10 @@ export async function updateProduct(input: unknown) {
     if (!prior) throw new UserFacingError("Product not found");
 
     // The edit dialog / quick toggles don't send `discountPercent`; keep any
-    // running promotion (re-priced against the possibly-new price) unless the
-    // caller explicitly sends null to clear it.
+    // running promotion unless the caller explicitly sends null to clear it.
     const discount =
       values.discountPercent === undefined ? (prior.discountPercent ?? null) : values.discountPercent;
-    const salePrice = discount ? applyDiscountToPriceText(values.priceText, discount) : null;
+    const pricing = pricingFields(values);
 
     await Product.updateOne(
       { _id: values.id },
@@ -165,22 +186,19 @@ export async function updateProduct(input: unknown) {
         $set: {
           name: values.name,
           category: values.category,
-          priceText: values.priceText,
+          ...pricing,
           description: values.description ?? "",
           imageUrl: values.imageUrl ?? null,
-          availability: values.availability,
-          inStock: values.availability !== "out_of_stock",
           isFeatured: values.isFeatured,
           isVisible: values.isVisible,
-          discountPercent: salePrice ? discount : null,
-          salePriceText: salePrice,
+          discountPercent: discount,
         },
       },
     );
     revalidateSite();
 
     // Lightweight activity-log email when a product is newly marked out of stock.
-    if (values.availability === "out_of_stock" && prior.availability !== "out_of_stock") {
+    if (pricing.availability === "out_of_stock" && prior.availability !== "out_of_stock") {
       try {
         const { sendBrandedEmail, stockAlertEmail, EMAIL_CONFIG } = await import("@/server/email");
         const settings = await SiteSettings.findOne({ singleton: true })
@@ -251,18 +269,10 @@ export async function updateEnquiryNotes(input: unknown) {
 
 /* ----------------------------- Bulk price update --------------------------- */
 
-// Rewrite the first numeric value in a free-text price (e.g. "₦8,500 / yard").
-function applyPriceChange(priceText: string, mode: "percent" | "fixed", value: number): string | null {
-  const match = priceText.match(/[\d][\d,]*(\.\d+)?/);
-  if (!match) return null;
-  const raw = match[0];
-  const current = Number(raw.replace(/,/g, ""));
-  if (!Number.isFinite(current)) return null;
-  let next = mode === "percent" ? current * (1 + value / 100) : current + value;
-  next = Math.max(0, Math.round(next));
-  // Preserve thousands grouping for readability.
-  const formatted = next.toLocaleString("en-US");
-  return priceText.slice(0, match.index) + formatted + priceText.slice(match.index! + raw.length);
+// New whole-naira unit price, or null when the change would make it ₦0 or less.
+function applyPriceChange(current: number, mode: "percent" | "fixed", value: number): number | null {
+  const next = Math.round(mode === "percent" ? current * (1 + value / 100) : current + value);
+  return next > 0 ? next : null;
 }
 
 const categoryFilter = (category: string) => (category !== "All" ? { category } : {});
@@ -277,29 +287,19 @@ export async function bulkUpdatePrices(input: unknown) {
       })
       .parse(input);
 
-    const rows = await Product.find(categoryFilter(values.category))
-      .select("priceText discountPercent")
-      .lean();
+    const rows = await Product.find(categoryFilter(values.category)).select("price").lean();
 
     let updated = 0;
     let skipped = 0;
     for (const row of rows) {
-      const next = applyPriceChange(row.priceText, values.mode, values.value);
-      if (!next || next === row.priceText) {
+      const next = row.price ? applyPriceChange(row.price, values.mode, values.value) : null;
+      if (!next || next === row.price) {
         skipped += 1;
         continue;
       }
-      // Keep any running promotion's sale price in step with the new price.
-      const sale = row.discountPercent ? applyDiscountToPriceText(next, row.discountPercent) : null;
+      // Any running promotion is a percentage, so it follows the new price by itself.
       try {
-        await Product.updateOne(
-          { _id: row._id },
-          {
-            $set: row.discountPercent
-              ? { priceText: next, salePriceText: sale, discountPercent: sale ? row.discountPercent : null }
-              : { priceText: next },
-          },
-        );
+        await Product.updateOne({ _id: row._id }, { $set: { price: next } });
         updated += 1;
       } catch {
         skipped += 1;
@@ -317,27 +317,14 @@ export async function applyBulkDiscount(input: unknown) {
     const values = z
       .object({ category: z.string().max(60), percent: z.number().int().min(1).max(99) })
       .parse(input);
-    const rows = await Product.find(categoryFilter(values.category)).select("priceText").lean();
-    let updated = 0;
-    let skipped = 0;
-    for (const row of rows) {
-      const sale = applyDiscountToPriceText(row.priceText, values.percent);
-      if (!sale) {
-        skipped += 1;
-        continue;
-      }
-      try {
-        await Product.updateOne(
-          { _id: row._id },
-          { $set: { discountPercent: values.percent, salePriceText: sale } },
-        );
-        updated += 1;
-      } catch {
-        skipped += 1;
-      }
-    }
+    const filter = categoryFilter(values.category);
+    // Products without a price can't be discounted.
+    const [result, total] = await Promise.all([
+      Product.updateMany({ ...filter, price: { $gt: 0 } }, { $set: { discountPercent: values.percent } }),
+      Product.countDocuments(filter),
+    ]);
     revalidateSite();
-    return { updated, skipped };
+    return { updated: result.modifiedCount, skipped: total - result.matchedCount };
   }, "Could not apply discount");
 }
 
@@ -345,7 +332,7 @@ export async function clearDiscounts(input: unknown) {
   return adminAction(async () => {
     const values = z.object({ category: z.string().max(60) }).parse(input);
     await Product.updateMany(categoryFilter(values.category), {
-      $set: { discountPercent: null, salePriceText: null },
+      $set: { discountPercent: null },
     });
     revalidateSite();
     return undefined;

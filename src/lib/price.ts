@@ -1,37 +1,7 @@
-// Checkout prices. Products keep their free-text `priceText` for display
-// ("₦14,000 / yard", "₦27,000 / 5 yards"); the numbers checkout uses are
-// parsed from it on every save, so the two can never drift apart.
-//
-// "₦27,000 / 5 yards" means 5 yards cost ₦27,000: one yard is ₦5,400 and the
-// minimum order is 5 yards. No number before the unit means a minimum of 1.
-
-export type ParsedPrice = {
-  /** Naira for ONE unit. Can be fractional (₦25,000 / 6 yards); only line totals are rounded. */
-  price: number;
-  /** Singular unit: "yard", "set"… null means per item. */
-  unit: string | null;
-  minimumOrderQuantity: number;
-};
-
-export function parsePriceText(priceText: string): ParsedPrice | null {
-  const match = priceText.match(/\d[\d,]*(\.\d+)?/);
-  if (!match) return null;
-  const amount = Number(match[0].replace(/,/g, ""));
-  if (!Number.isFinite(amount) || amount <= 0) return null;
-
-  const slash = priceText.indexOf("/", match.index! + match[0].length);
-  if (slash < 0) return { price: amount, unit: null, minimumOrderQuantity: 1 };
-
-  const rest = priceText.slice(slash + 1).trim().toLowerCase();
-  const countMatch = rest.match(/^(\d+)\s*/);
-  const minimumOrderQuantity = countMatch ? Math.max(1, Number(countMatch[1])) : 1;
-  const unit = rest
-    .slice(countMatch ? countMatch[0].length : 0)
-    .replace(/\s+/g, " ")
-    .trim()
-    .replace(/s$/, ""); // "yards" -> "yard"
-  return { price: amount / minimumOrderQuantity, unit: unit || null, minimumOrderQuantity };
-}
+// Checkout prices. Each product stores three plain fields set in the admin:
+// `price` (naira for ONE unit), `priceUnit` ("yard", "set"…; null = per item)
+// and `minimumOrderQuantity` (fewest units a customer can buy).
+// Display text like "₦5,400 / yard" is built from them, never stored.
 
 /** Unit price after any promotion. Not rounded — see `lineTotal`. */
 export function discountedPrice(price: number, discountPercent: number | null | undefined): number {
@@ -46,6 +16,22 @@ export function lineTotal(unitPrice: number, quantity: number): number {
 
 export function formatNaira(amount: number): string {
   return `₦${Math.round(amount).toLocaleString("en-US")}`;
+}
+
+/** "₦5,400 / yard", "₦12,000". */
+export function priceLabel(price: number, unit: string | null): string {
+  return unit ? `${formatNaira(price)} / ${unit}` : formatNaira(price);
+}
+
+/** "₦1,500,000" from a number, "" for nothing — for a Naira input box. */
+export function formatNairaInput(amount: number | null): string {
+  return amount === null ? "" : formatNaira(amount);
+}
+
+/** Reads what the admin typed ("₦1,500,000", "1500000") back into whole naira; null when empty. */
+export function parseNairaInput(text: string): number | null {
+  const digits = text.replace(/\D/g, "").slice(0, 12);
+  return digits ? Number(digits) : null;
 }
 
 /** "per yard", "each". */

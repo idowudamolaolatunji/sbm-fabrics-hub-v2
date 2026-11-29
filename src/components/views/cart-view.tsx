@@ -5,6 +5,7 @@ import Link from "next/link";
 import Image from "next/image";
 import { ArrowLeft, Lock, ShoppingBag, Trash2 } from "lucide-react";
 import { toast } from "sonner";
+import { useQuery } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -14,6 +15,8 @@ import { useCart } from "@/lib/cart";
 import { formatNaira, lineTotal, quantityLabel, unitLabel } from "@/lib/price";
 import { canOptimize } from "@/lib/image";
 import { startCheckout } from "@/actions/checkout";
+import { getDeliveryRates } from "@/actions/delivery";
+import { cn } from "@/lib/utils";
 
 const EMPTY_DETAILS = { name: "", email: "", phone: "", address: "", note: "" };
 
@@ -21,6 +24,11 @@ export function CartView() {
   const { items, subtotal, ready, setQuantity, remove } = useCart();
   const [details, setDetails] = useState(EMPTY_DETAILS);
   const [pending, startTransition] = useTransition();
+  const deliveryRates = useQuery({ queryKey: ["delivery-rates"], queryFn: () => getDeliveryRates() });
+  const rates = deliveryRates.data?.rates ?? [];
+  const [deliveryRateId, setDeliveryRateId] = useState<string | null>(null);
+  const rate = rates.find((r) => r.id === deliveryRateId) ?? null;
+  const total = subtotal + (rate?.fee ?? 0);
 
   const field = (key: keyof typeof EMPTY_DETAILS) => ({
     id: `checkout-${key}`,
@@ -31,10 +39,15 @@ export function CartView() {
 
   function pay(e: React.FormEvent) {
     e.preventDefault();
+    if (rates.length && !rate) {
+      toast.error("Please choose a delivery option");
+      return;
+    }
     startTransition(async () => {
       const result = await startCheckout({
         customer: details,
         items: items.map((i) => ({ productId: i.productId, quantity: i.quantity })),
+        deliveryRateId: rate?.id ?? null,
       });
       if (result.ok) {
         window.location.assign(result.data.authorizationUrl);
@@ -92,12 +105,14 @@ export function CartView() {
                 </div>
                 <span className="text-sm text-muted-foreground">
                   {formatNaira(item.unitPrice)} {unitLabel(item.unit)}
-                  {item.minimumOrderQuantity > 1 && ` · minimum ${quantityLabel(item.minimumOrderQuantity, item.unit)}`}
+                  {item.minimumOrderQuantity > 1 &&
+                    `, ${formatNaira(lineTotal(item.unitPrice, item.minimumOrderQuantity))} per ${quantityLabel(item.minimumOrderQuantity, item.unit)}`}
                 </span>
                 <div className="mt-auto flex items-center justify-between gap-3 pt-3">
                   <QuantityStepper
                     value={item.quantity}
                     min={item.minimumOrderQuantity}
+                    max={item.stock ?? undefined}
                     onChange={(q) => setQuantity(item.productId, q)}
                   />
                   <span className="font-semibold text-foreground">{formatNaira(lineTotal(item.unitPrice, item.quantity))}</span>
@@ -132,15 +147,60 @@ export function CartView() {
             </div>
           </div>
 
-          <div className="mt-5 flex items-center justify-between border-t border-border pt-4">
-            <span className="text-sm font-medium text-foreground">Total</span>
-            <span className="font-serif text-2xl font-bold text-primary">{formatNaira(subtotal)}</span>
+          {rates.length > 0 && (
+            <fieldset className="mt-5">
+              <legend className="text-sm font-medium text-foreground">Delivery</legend>
+              <div className="mt-2 space-y-2">
+                {rates.map((r) => (
+                  <label
+                    key={r.id}
+                    className={cn(
+                      "flex min-h-11 cursor-pointer items-center justify-between gap-3 rounded-lg border px-3 py-2 text-sm transition-colors",
+                      deliveryRateId === r.id ? "border-primary bg-primary/5" : "border-border hover:bg-muted",
+                    )}
+                  >
+                    <span className="flex items-center gap-2.5">
+                      <input
+                        type="radio"
+                        name="delivery-rate"
+                        value={r.id}
+                        checked={deliveryRateId === r.id}
+                        onChange={() => setDeliveryRateId(r.id)}
+                        required
+                        className="h-4 w-4 accent-[var(--primary)]"
+                      />
+                      <span className="text-foreground">{r.title}</span>
+                    </span>
+                    <span className="shrink-0 font-medium text-foreground">{r.fee ? formatNaira(r.fee) : "Free"}</span>
+                  </label>
+                ))}
+              </div>
+            </fieldset>
+          )}
+
+          <div className="mt-5 space-y-1 border-t border-border pt-4 text-sm">
+            <div className="flex items-center justify-between text-muted-foreground">
+              <span>Subtotal</span>
+              <span>{formatNaira(subtotal)}</span>
+            </div>
+            {rates.length > 0 && (
+              <div className="flex items-center justify-between text-muted-foreground">
+                <span>Delivery</span>
+                <span>{rate ? (rate.fee ? formatNaira(rate.fee) : "Free") : "Choose an option"}</span>
+              </div>
+            )}
+            <div className="flex items-center justify-between pt-1">
+              <span className="font-medium text-foreground">Total</span>
+              <span className="font-serif text-2xl font-bold text-primary">{formatNaira(total)}</span>
+            </div>
           </div>
-          <p className="mt-1 text-xs text-muted-foreground">
-            Delivery isn&apos;t included. We&apos;ll contact you after payment to arrange it.
-          </p>
-          <Button type="submit" variant="hero" size="lg" disabled={pending} className="mt-4 h-12 w-full">
-            <Lock className="h-4 w-4" /> {pending ? "Starting payment…" : `Pay ${formatNaira(subtotal)}`}
+          {rates.length === 0 && !deliveryRates.isLoading && (
+            <p className="mt-1 text-xs text-muted-foreground">
+              Delivery isn&apos;t included. We&apos;ll contact you after payment to arrange it.
+            </p>
+          )}
+          <Button type="submit" variant="hero" size="lg" disabled={pending || deliveryRates.isLoading} className="mt-4 h-12 w-full">
+            <Lock className="h-4 w-4" /> {pending ? "Starting payment…" : `Pay ${formatNaira(total)}`}
           </Button>
           <p className="mt-2 text-center text-xs text-muted-foreground">Secure payment by Paystack</p>
         </form>

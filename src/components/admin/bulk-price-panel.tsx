@@ -40,8 +40,8 @@ export function BulkPricePanel() {
     <div className="max-w-xl">
       <h2 className="mb-1 font-serif text-xl font-bold text-foreground">Bulk price update</h2>
       <p className="mb-5 text-sm text-muted-foreground">
-        Apply a percentage or fixed change across a category at once. Prices are stored as text — the numeric
-        amount is detected and rewritten, keeping the currency symbol and units. Prices that can't be parsed are skipped.
+        Apply a percentage or fixed change to the unit price of every product in a category at once. Products
+        without a price, or whose price would drop to ₦0 or below, are skipped.
       </p>
 
       <div className="space-y-4 rounded-xl border border-border bg-card p-5">

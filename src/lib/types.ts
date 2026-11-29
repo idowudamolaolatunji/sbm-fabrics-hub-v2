@@ -7,13 +7,14 @@ export type PublicProduct = {
   id: string;
   name: string;
   category: string;
-  priceText: string;
   /** Naira for one unit, before any discount; null = can't be bought online. */
   price: number | null;
   /** "yard", "set"…; null = per item. */
   priceUnit: string | null;
-  /** Fewest units that can be ordered ("₦27,000 / 5 yards" -> 5). */
+  /** Fewest units that can be ordered. */
   minimumOrderQuantity: number;
+  /** Units left; null = not tracked. */
+  stock: number | null;
   description: string;
   /** Public Cloudinary URL (or null when the product has no photo yet). */
   imageUrl: string | null;
@@ -22,7 +23,6 @@ export type PublicProduct = {
   isFeatured: boolean;
   isVisible: boolean;
   discountPercent: number | null;
-  salePriceText: string | null;
 };
 
 export type CategoryShowcaseTile = { name: string; images: string[] };
@@ -93,7 +93,19 @@ export type CircleSubscriber = {
   createdAt: string;
 };
 
+/** Payment state, set only by Paystack confirmation. The admin only ever sees "paid" orders. */
 export type OrderStatus = "pending" | "paid" | "failed";
+
+/** What the admin tracks after payment. Every paid order starts "pending". */
+export type FulfillmentStatus = "pending" | "fulfilled" | "returned";
+
+export type DeliveryRate = {
+  id: string;
+  title: string;
+  /** Naira; 0 for free delivery. */
+  fee: number;
+  isVisible: boolean;
+};
 
 export type AdminOrderItem = {
   name: string;
@@ -108,8 +120,13 @@ export type AdminOrder = {
   id: string;
   reference: string;
   status: OrderStatus;
+  fulfillment: FulfillmentStatus;
   items: AdminOrderItem[];
   subtotal: number;
+  /** null on orders placed before delivery rates existed. */
+  delivery: { title: string; fee: number } | null;
+  /** Subtotal plus delivery: what the customer paid. */
+  total: number;
   customer: { name: string; email: string; phone: string; address: string; note: string };
   paymentChannel: string | null;
   paidAt: string | null;

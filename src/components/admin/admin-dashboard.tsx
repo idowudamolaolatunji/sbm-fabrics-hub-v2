@@ -6,7 +6,7 @@ import { toast } from "sonner";
 import {
   Plus, Pencil, Trash2, LogOut, Loader2, Upload, MessageSquare, Package,
   FolderTree, Settings, TrendingUp, Sparkles, BadgePercent, Newspaper,
-  Users, ShoppingBag, LayoutDashboard, Menu, Search,
+  Users, ShoppingBag, LayoutDashboard, Menu, Search, Truck,
 } from "lucide-react";
 import { BrandMark } from "@/components/brand-mark";
 import { Button } from "@/components/ui/button";
@@ -49,17 +49,21 @@ import { CirclePanel } from "@/components/admin/circle-panel";
 import { OrdersPanel } from "@/components/admin/orders-panel";
 import { AnalyticsPanel } from "@/components/admin/analytics-panel";
 import { Pager, Thumb, usePaged } from "@/components/admin/list-helpers";
-import { formatNaira, parsePriceText, quantityLabel, unitLabel } from "@/lib/price";
+import { formatNaira, lineTotal, priceLabel, quantityLabel, unitLabel } from "@/lib/price";
+import { isSoldOut } from "@/lib/stock";
+import { NairaInput } from "@/components/naira-input";
+import { DeliveryRatesPanel } from "@/components/admin/delivery-rates-panel";
 import { cn } from "@/lib/utils";
 
 type Section =
-  | "home" | "products" | "orders" | "categories" | "pricing" | "promotions"
+  | "home" | "products" | "orders" | "delivery" | "categories" | "pricing" | "promotions"
   | "enquiries" | "testimonials" | "blog" | "circle" | "settings";
 
 const NAV: { value: Section; label: string; icon: ComponentType<{ className?: string }> }[] = [
   { value: "home", label: "Home", icon: LayoutDashboard },
   { value: "products", label: "Products", icon: Package },
   { value: "orders", label: "Orders", icon: ShoppingBag },
+  { value: "delivery", label: "Delivery rates", icon: Truck },
   { value: "categories", label: "Categories", icon: FolderTree },
   { value: "pricing", label: "Bulk pricing", icon: TrendingUp },
   { value: "promotions", label: "Promotions", icon: BadgePercent },
@@ -122,6 +126,9 @@ const adminProductsQuery = queryOptions({
 
 const AVAILABILITY_OPTIONS: AvailabilityState[] = ["in_stock", "out_of_stock"];
 
+// Offered in the unit box; any other unit can still be typed. Singular: "5 yards" is built from "yard".
+const UNIT_SUGGESTIONS = ["yard", "set", "piece", "bundle", "frame", "metre", "roll"];
+
 const FLAG_FILTERS = {
   all: { label: "Featured & visible: any", match: () => true },
   featured: { label: "Featured", match: (p: PublicProduct) => p.isFeatured },
@@ -134,7 +141,11 @@ type FormState = {
   id?: string;
   name: string;
   category: string;
-  priceText: string;
+  price: number | null;
+  priceUnit: string;
+  minimumOrderQuantity: string;
+  /** Blank = stock not tracked. */
+  stock: string;
   description: string;
   imageUrl: string | null;
   imagePreview: string | null;
@@ -170,7 +181,8 @@ function Dashboard({ onSignOut }: { onSignOut: () => void }) {
   const categoryNames = useCategoryNames();
 
   const emptyForm = (): FormState => ({
-    name: "", category: categoryNames[0] ?? "", priceText: "", description: "",
+    name: "", category: categoryNames[0] ?? "", price: null, priceUnit: "yard", minimumOrderQuantity: "1", stock: "",
+    description: "",
     imageUrl: null, imagePreview: null, availability: "in_stock", isFeatured: false, isVisible: true,
   });
 
@@ -204,7 +216,9 @@ function Dashboard({ onSignOut }: { onSignOut: () => void }) {
   const saveMutation = useMutation({
     mutationFn: async (f: FormState) => {
       const payload = {
-        name: f.name, category: f.category, priceText: f.priceText,
+        name: f.name, category: f.category, price: f.price, priceUnit: f.priceUnit,
+        minimumOrderQuantity: Number(f.minimumOrderQuantity),
+        stock: f.stock.trim() === "" ? null : Number(f.stock),
         description: f.description, imageUrl: f.imageUrl,
         availability: f.availability, isFeatured: f.isFeatured, isVisible: f.isVisible,
       };
@@ -224,7 +238,8 @@ function Dashboard({ onSignOut }: { onSignOut: () => void }) {
     mutationFn: async (p: PublicProduct) =>
       unwrap(
         await updateProduct({
-          id: p.id, name: p.name, category: p.category, priceText: p.priceText,
+          id: p.id, name: p.name, category: p.category, price: p.price, priceUnit: p.priceUnit,
+          minimumOrderQuantity: p.minimumOrderQuantity, stock: p.stock,
           description: p.description, imageUrl: p.imageUrl, availability: p.availability,
           isFeatured: p.isFeatured, isVisible: p.isVisible,
         }),
@@ -242,7 +257,8 @@ function Dashboard({ onSignOut }: { onSignOut: () => void }) {
   function openAdd() { setForm(emptyForm()); setDialogOpen(true); }
   function openEdit(p: PublicProduct) {
     setForm({
-      id: p.id, name: p.name, category: p.category, priceText: p.priceText,
+      id: p.id, name: p.name, category: p.category, price: p.price, priceUnit: p.priceUnit ?? "",
+      minimumOrderQuantity: String(p.minimumOrderQuantity), stock: p.stock === null ? "" : String(p.stock),
       description: p.description, imageUrl: p.imageUrl, imagePreview: p.imageUrl,
       availability: p.availability, isFeatured: p.isFeatured, isVisible: p.isVisible,
     });
@@ -380,7 +396,12 @@ function Dashboard({ onSignOut }: { onSignOut: () => void }) {
                           <Thumb src={p.imageUrl} alt={productImageAlt(p.name, p.category)} className="h-16 w-14" />
                           <div className="min-w-0 flex-1">
                             <p className="truncate font-medium text-foreground">{p.name}</p>
-                            <p className="text-sm text-muted-foreground">{p.category} · {p.priceText}</p>
+                            <p className="text-sm text-muted-foreground">
+                              {p.category} · {p.price === null ? "No price" : priceLabel(p.price, p.priceUnit)}
+                              {p.price !== null && p.minimumOrderQuantity > 1 &&
+                                `, ${formatNaira(lineTotal(p.price, p.minimumOrderQuantity))} / ${quantityLabel(p.minimumOrderQuantity, p.priceUnit)}`}
+                              {p.stock !== null && ` · ${quantityLabel(p.stock, p.priceUnit)} in stock`}
+                            </p>
                           </div>
                           <div className="flex items-center gap-3">
                             <Select
@@ -420,6 +441,7 @@ function Dashboard({ onSignOut }: { onSignOut: () => void }) {
           )}
 
           {section === "orders" && <OrdersPanel />}
+          {section === "delivery" && <DeliveryRatesPanel />}
           {section === "categories" && <CategoriesPanel />}
           {section === "pricing" && <BulkPricePanel />}
           {section === "promotions" && <PromotionsPanel />}
@@ -460,25 +482,47 @@ function Dashboard({ onSignOut }: { onSignOut: () => void }) {
                 </Select>
               </div>
               <div>
-                <Label htmlFor="p-price">Price</Label>
-                <Input id="p-price" value={form.priceText} placeholder="₦8,500 / yard" maxLength={60}
-                  onChange={(e) => setForm((f) => ({ ...f, priceText: e.target.value }))} className="mt-1.5" />
-                {form.priceText.trim() && (() => {
-                  const parsed = parsePriceText(form.priceText);
-                  return (
-                    <p className={`mt-1 text-xs ${parsed ? "text-muted-foreground" : "text-destructive"}`}>
-                      {parsed
-                        ? `Checkout charges ${formatNaira(parsed.price)} ${unitLabel(parsed.unit)}${
-                            parsed.minimumOrderQuantity > 1
-                              ? `, minimum ${quantityLabel(parsed.minimumOrderQuantity, parsed.unit)}`
-                              : ""
-                          }`
-                        : "Add an amount so customers can buy this online"}
-                    </p>
-                  );
-                })()}
+                <Label htmlFor="p-price">Price per unit</Label>
+                <NairaInput id="p-price" value={form.price} placeholder="₦8,500"
+                  onValueChange={(price) => setForm((f) => ({ ...f, price }))} className="mt-1.5" />
               </div>
             </div>
+            <div className="grid grid-cols-3 gap-3">
+              <div>
+                <Label htmlFor="p-unit">Unit</Label>
+                <Input id="p-unit" value={form.priceUnit} placeholder="yard" maxLength={30} list="p-unit-options"
+                  onChange={(e) => setForm((f) => ({ ...f, priceUnit: e.target.value }))} className="mt-1.5" />
+                <datalist id="p-unit-options">
+                  {UNIT_SUGGESTIONS.map((u) => <option key={u} value={u} />)}
+                </datalist>
+              </div>
+              <div>
+                <Label htmlFor="p-min">Minimum order</Label>
+                <Input id="p-min" type="number" inputMode="numeric" min={1} step={1} value={form.minimumOrderQuantity}
+                  onChange={(e) => setForm((f) => ({ ...f, minimumOrderQuantity: e.target.value }))} className="mt-1.5" />
+              </div>
+              <div>
+                <Label htmlFor="p-stock">Stock</Label>
+                <Input id="p-stock" type="number" inputMode="numeric" min={0} step={1} value={form.stock} placeholder="Not tracked"
+                  onChange={(e) => setForm((f) => ({ ...f, stock: e.target.value }))} className="mt-1.5" />
+              </div>
+            </div>
+            {(() => {
+              const unit = form.priceUnit.trim().toLowerCase() || null;
+              const min = Math.max(1, Math.floor(Number(form.minimumOrderQuantity)) || 1);
+              const stock = form.stock.trim() === "" ? null : Math.floor(Number(form.stock));
+              return (
+                <p className={`-mt-2 text-xs ${form.price ? "text-muted-foreground" : "text-destructive"}`}>
+                  {form.price
+                    ? `Customers pay ${formatNaira(form.price)} ${unitLabel(unit)}${
+                        min > 1 ? `, ${formatNaira(lineTotal(form.price, min))} per ${quantityLabel(min, unit)}` : ""
+                      }.${
+                        stock !== null && isSoldOut(stock, min) ? " Stock can't fill the minimum order, so it will show as out of stock." : ""
+                      }`
+                    : "Add a price so customers can buy this online"}
+                </p>
+              );
+            })()}
             <div>
               <Label htmlFor="p-desc">Description</Label>
               <Textarea id="p-desc" value={form.description} rows={3} maxLength={600}

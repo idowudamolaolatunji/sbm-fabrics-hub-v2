@@ -6,6 +6,7 @@ import { z } from "zod";
 import { connectDB } from "@/server/db";
 import { Product } from "@/server/models/Product";
 import { Order } from "@/server/models/Order";
+import { DeliveryRate } from "@/server/models/DeliveryRate";
 import { initializeTransaction } from "@/server/paystack";
 import { discountedPrice, lineTotal, quantityLabel } from "@/lib/price";
 import { SITE_URL } from "@/lib/site-url";
@@ -31,6 +32,7 @@ const checkoutInput = z.object({
     )
     .min(1, "Your cart is empty")
     .max(50),
+  deliveryRateId: z.string().regex(/^[a-f0-9]{24}$/i).nullable().optional(),
 });
 
 export type CheckoutInput = z.input<typeof checkoutInput>;
@@ -49,7 +51,7 @@ async function callbackOrigin(): Promise<string> {
 export async function startCheckout(input: unknown): Promise<CheckoutResult & { unavailable?: string[] }> {
   const parsed = checkoutInput.safeParse(input);
   if (!parsed.success) return { ok: false, error: parsed.error.issues[0]?.message ?? "Invalid details" };
-  const { customer, items } = parsed.data;
+  const { customer, items, deliveryRateId } = parsed.data;
 
   try {
     await connectDB();
@@ -82,6 +84,20 @@ export async function startCheckout(input: unknown): Promise<CheckoutResult & { 
       };
     }
 
+    const overStock = products.find((p) => p.stock != null && quantities.get(String(p._id))! > p.stock);
+    if (overStock) {
+      return {
+        ok: false,
+        error: `Only ${quantityLabel(overStock.stock!, overStock.priceUnit ?? null)} of ${overStock.name} ${overStock.stock === 1 ? "is" : "are"} left. Please lower the quantity.`,
+      };
+    }
+
+    // A delivery rate is required whenever the shop has set any up.
+    const rates = await DeliveryRate.find({ isVisible: true }).select("title fee").lean();
+    const rate = rates.find((r) => String(r._id) === deliveryRateId);
+    if (rates.length && !rate) return { ok: false, error: "Please choose a delivery option" };
+    const delivery = rate ? { title: rate.title, fee: Math.round(rate.fee ?? 0) } : null;
+
     const lines = products.map((p) => {
       const quantity = Math.min(999, quantities.get(String(p._id))!);
       const unitPrice = discountedPrice(p.price!, p.discountPercent);
@@ -103,7 +119,8 @@ export async function startCheckout(input: unknown): Promise<CheckoutResult & { 
       reference,
       items: lines,
       subtotal,
-      amountKobo: subtotal * 100,
+      delivery,
+      amountKobo: (subtotal + (delivery?.fee ?? 0)) * 100,
       currency: "NGN",
       customer,
     });

@@ -9,6 +9,8 @@ import { ProductCard } from "@/components/product-card";
 import { TestimonialStrip } from "@/components/testimonial-strip";
 import { AddToCartButton } from "@/components/add-to-cart-button";
 import { QuantityStepper } from "@/components/quantity-stepper";
+import { ProductPrice } from "@/components/product-price";
+import { discountedPrice, formatNaira, lineTotal, quantityLabel } from "@/lib/price";
 import { canBuyOnline } from "@/lib/cart";
 import { productQuery, recommendationsQuery } from "@/lib/queries";
 import { productImageAlt, productImageCaption, AVAILABILITY_LABELS } from "@/lib/site";
@@ -30,7 +32,9 @@ export function ProductDetailView({ productId }: { productId: string }) {
   const recommended = recData.products.filter((p) => !!p.imageUrl);
   const availability = product.availability;
   const soldOut = availability === "out_of_stock";
-  const onSale = !!product.salePriceText && !!product.discountPercent;
+  const onSale = product.price !== null && !!product.discountPercent;
+  // Never let the stepper go past what's left (tracked stock only).
+  const maxQuantity = product.stock ?? undefined;
 
   return (
     <>
@@ -79,19 +83,12 @@ export function ProductDetailView({ productId }: { productId: string }) {
             <h1 className="font-serif text-3xl font-bold leading-tight text-foreground sm:text-4xl">
               {product.name}
             </h1>
-            <div className="mt-3 flex items-center gap-3">
-              {onSale ? (
-                <span className="flex items-baseline gap-2">
-                  <span className="font-sans text-xl font-bold text-destructive">{product.salePriceText}</span>
-                  <span className="font-sans text-sm font-medium text-muted-foreground line-through">
-                    {product.priceText}
-                  </span>
-                  <span className="rounded-full bg-destructive px-2 py-0.5 text-[11px] font-bold uppercase tracking-wide text-destructive-foreground">
-                    -{product.discountPercent}%
-                  </span>
+            <div className="mt-3 flex flex-wrap items-center gap-3">
+              <ProductPrice product={product} size="lg" />
+              {onSale && (
+                <span className="rounded-full bg-destructive px-2 py-0.5 text-[11px] font-bold uppercase tracking-wide text-destructive-foreground">
+                  -{product.discountPercent}%
                 </span>
-              ) : (
-                <span className="font-sans text-xl font-bold text-primary">{product.priceText}</span>
               )}
               <span
                 className={
@@ -100,9 +97,7 @@ export function ProductDetailView({ productId }: { productId: string }) {
                     : "rounded-full bg-accent/90 px-2.5 py-1 text-[11px] font-semibold uppercase tracking-wide text-accent-foreground"
                 }
               >
-                {availability === "in_stock"
-                  ? "In stock — ready to ship"
-                  : AVAILABILITY_LABELS[availability]}
+                {AVAILABILITY_LABELS[availability]}
               </span>
             </div>
 
@@ -118,16 +113,27 @@ export function ProductDetailView({ productId }: { productId: string }) {
                   Quantity{" "}
                   <span className="font-normal text-muted-foreground">
                     ({product.priceUnit ? `${product.priceUnit}s` : "items"}
-                    {product.minimumOrderQuantity > 1 && `, minimum ${product.minimumOrderQuantity}`})
+                    {product.stock !== null && `, ${product.stock} left`})
                   </span>
                 </span>
-                <QuantityStepper
-                  value={quantity}
-                  onChange={setQuantity}
-                  min={product.minimumOrderQuantity}
-                  labelledBy="qty-label"
-                  className="mt-2"
-                />
+                <div className="mt-3 flex flex-wrap items-center gap-4">
+                  <QuantityStepper
+                    value={quantity}
+                    onChange={setQuantity}
+                    min={product.minimumOrderQuantity}
+                    max={maxQuantity}
+                    labelledBy="qty-label"
+                  />
+                  {/* Once they go past the minimum, show what this many costs. */}
+                  {quantity > product.minimumOrderQuantity && (
+                    <span className="text-sm text-muted-foreground" aria-live="polite">
+                      {quantityLabel(quantity, product.priceUnit)}:{" "}
+                      <span className="font-semibold text-foreground">
+                        {formatNaira(lineTotal(discountedPrice(product.price!, product.discountPercent), quantity))}
+                      </span>
+                    </span>
+                  )}
+                </div>
               </div>
             )}
             <AddToCartButton product={product} quantity={quantity} size="lg" className="mt-4 h-12 sm:max-w-sm" />

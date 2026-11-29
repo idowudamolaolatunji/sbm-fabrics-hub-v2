@@ -8,7 +8,9 @@ import type {
   CircleSource,
   CircleSubscriber as CircleSubscriberDto,
   ContactMessage as ContactMessageDto,
+  DeliveryRate as DeliveryRateDto,
   EnquiryStatus,
+  FulfillmentStatus,
   OrderStatus,
   PublicCategory,
   PublicProduct,
@@ -23,6 +25,7 @@ import type { SiteSettingsDoc } from "@/server/models/SiteSettings";
 import type { ContactMessageDoc } from "@/server/models/ContactMessage";
 import type { CircleSubscriberDoc } from "@/server/models/CircleSubscriber";
 import type { OrderDoc } from "@/server/models/Order";
+import type { DeliveryRateDoc } from "@/server/models/DeliveryRate";
 
 type WithId<T> = T & { _id: Types.ObjectId; createdAt?: Date; updatedAt?: Date };
 
@@ -33,10 +36,10 @@ export function toPublicProduct(r: WithId<ProductDoc>): PublicProduct {
     id: String(r._id),
     name: r.name,
     category: r.category,
-    priceText: r.priceText,
     price: r.price ?? null,
     priceUnit: r.priceUnit ?? null,
     minimumOrderQuantity: r.minimumOrderQuantity ?? 1,
+    stock: r.stock ?? null,
     description: r.description ?? "",
     imageUrl: r.imageUrl ?? null,
     inStock: r.inStock,
@@ -44,7 +47,6 @@ export function toPublicProduct(r: WithId<ProductDoc>): PublicProduct {
     isFeatured: r.isFeatured,
     isVisible: r.isVisible,
     discountPercent: r.discountPercent ?? null,
-    salePriceText: r.salePriceText ?? null,
   };
 }
 
@@ -125,6 +127,7 @@ export function toAdminOrder(o: WithId<OrderDoc>): AdminOrder {
     id: String(o._id),
     reference: o.reference,
     status: o.status as OrderStatus,
+    fulfillment: (o.fulfillment ?? "pending") as FulfillmentStatus,
     items: o.items.map((i) => ({
       name: i.name,
       imageUrl: i.imageUrl ?? null,
@@ -134,6 +137,8 @@ export function toAdminOrder(o: WithId<OrderDoc>): AdminOrder {
       lineTotal: i.lineTotal,
     })),
     subtotal: o.subtotal,
+    delivery: o.delivery?.title ? { title: o.delivery.title, fee: o.delivery.fee ?? 0 } : null,
+    total: o.subtotal + (o.delivery?.fee ?? 0),
     customer: {
       name: o.customer?.name ?? "",
       email: o.customer?.email ?? "",
@@ -145,6 +150,10 @@ export function toAdminOrder(o: WithId<OrderDoc>): AdminOrder {
     paidAt: iso(o.paidAt),
     createdAt: iso(o.createdAt) ?? "",
   };
+}
+
+export function toDeliveryRate(r: WithId<DeliveryRateDoc>): DeliveryRateDto {
+  return { id: String(r._id), title: r.title, fee: r.fee ?? 0, isVisible: r.isVisible };
 }
 
 /** Strict 24-hex check (mongoose.isValidObjectId also accepts any 12-char string). */

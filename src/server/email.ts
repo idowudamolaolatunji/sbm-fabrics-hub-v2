@@ -147,6 +147,26 @@ export function stockAlertEmail(p: { productName: string; status: string }, ctx:
   return { subject: `Stock updated: ${p.productName} → ${p.status}`, html: shell(inner, ctx, `Stock updated for ${p.productName}`) };
 }
 
+export function lowStockEmail(p: { productName: string; stockLabel: string; soldOut: boolean }, ctx: BrandCtx) {
+  const heading = p.soldOut ? "A product just sold out" : "A product is running out of stock";
+  const inner = `
+    <h1 style="margin:0 0 12px;font-family:Georgia,serif;font-size:20px;color:${NAVY};">${heading}</h1>
+    <p style="margin:0 0 14px;">${
+      p.soldOut
+        ? "It now shows as out of stock on the website, so customers can't order it."
+        : "Customers can still order it, but only what's left."
+    }</p>
+    <table role="presentation" width="100%" cellpadding="0" cellspacing="0">
+      ${detailRow("Product", esc(p.productName))}
+      ${detailRow("Left in stock", `<strong style="color:${ORANGE};">${esc(p.stockLabel)}</strong>`)}
+    </table>
+    <p style="margin:18px 0 0;color:${MUTED};font-size:13px;">To restock, edit the product under Products in your admin dashboard and update its stock.</p>`;
+  return {
+    subject: p.soldOut ? `Sold out: ${p.productName}` : `Running low: ${p.productName} (${p.stockLabel} left)`,
+    html: shell(inner, ctx, `${p.productName}: ${p.stockLabel} left`),
+  };
+}
+
 // ── Admin: forgot password ───────────────────────────────────────────────────
 export function passwordResetEmail(p: { resetUrl: string; expiresInMinutes: number }, ctx: BrandCtx) {
   const inner = `
@@ -202,6 +222,7 @@ export function circleInternalEmail(
 export type OrderEmailData = {
   reference: string;
   items: { name: string; quantityLabel: string; lineTotal: string }[];
+  delivery: { title: string; fee: string } | null;
   total: string;
   paidAt: string;
   customer: { name: string; email: string; phone: string; address: string; note: string };
@@ -214,8 +235,12 @@ function orderItemsTable(o: OrderEmailData) {
         `<tr><td style="padding:8px 0;border-bottom:1px solid #efe9dd;font-size:14px;color:${INK};">${esc(i.name)}<br><span style="font-size:12px;color:${MUTED};">${esc(i.quantityLabel)}</span></td><td align="right" style="padding:8px 0;border-bottom:1px solid #efe9dd;font-size:14px;color:${INK};white-space:nowrap;">${esc(i.lineTotal)}</td></tr>`,
     )
     .join("");
+  const delivery = o.delivery
+    ? `<tr><td style="padding:8px 0;border-bottom:1px solid #efe9dd;font-size:14px;color:${INK};">Delivery<br><span style="font-size:12px;color:${MUTED};">${esc(o.delivery.title)}</span></td><td align="right" style="padding:8px 0;border-bottom:1px solid #efe9dd;font-size:14px;color:${INK};white-space:nowrap;">${esc(o.delivery.fee)}</td></tr>`
+    : "";
   return `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin:0 0 6px;">
       ${rows}
+      ${delivery}
       <tr><td style="padding:10px 0;font-size:15px;font-weight:700;color:${NAVY};">Total paid</td><td align="right" style="padding:10px 0;font-size:15px;font-weight:700;color:${NAVY};white-space:nowrap;">${esc(o.total)}</td></tr>
     </table>`;
 }

@@ -1,38 +1,46 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { keepPreviousData, useQuery } from "@tanstack/react-query";
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { toast } from "sonner";
 import { ChevronDown, Loader2, MapPin, Phone, Mail, RefreshCw, Search, ShoppingBag } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { PAGE_SIZE, Pager } from "@/components/admin/list-helpers";
-import { getAdminOrders } from "@/actions/orders";
+import { getAdminOrders, updateOrderFulfillment } from "@/actions/orders";
 import { unwrap } from "@/lib/action-result";
 import { formatNaira, quantityLabel } from "@/lib/price";
 import { cn } from "@/lib/utils";
-import type { AdminOrder, OrderStatus } from "@/lib/types";
+import type { AdminOrder, FulfillmentStatus } from "@/lib/types";
 
-type Filter = "all" | OrderStatus;
+type Filter = "all" | FulfillmentStatus;
 
 const FILTERS: { value: Filter; label: string }[] = [
-  { value: "paid", label: "Paid" },
-  { value: "pending", label: "Pending" },
-  { value: "failed", label: "Failed" },
   { value: "all", label: "All" },
+  { value: "pending", label: "Pending" },
+  { value: "fulfilled", label: "Fulfilled" },
+  { value: "returned", label: "Returned" },
 ];
 
-const STATUS_STYLE: Record<OrderStatus, string> = {
-  paid: "bg-emerald-100 text-emerald-800",
+const FULFILLMENT_LABEL: Record<FulfillmentStatus, string> = {
+  pending: "Pending",
+  fulfilled: "Fulfilled",
+  returned: "Returned",
+};
+
+const STATUS_STYLE: Record<FulfillmentStatus, string> = {
   pending: "bg-amber-100 text-amber-800",
-  failed: "bg-red-100 text-red-700",
+  fulfilled: "bg-emerald-100 text-emerald-800",
+  returned: "bg-red-100 text-red-700",
 };
 
 const dateTime = (iso: string) =>
   new Date(iso).toLocaleString("en-NG", { day: "numeric", month: "short", year: "numeric", hour: "numeric", minute: "2-digit" });
 
-/** Orders from online checkout, newest first. Paid orders are the ones to deliver. */
+/** Paid orders from online checkout, newest first. Pending ones are still to be delivered. */
 export function OrdersPanel() {
-  const [filter, setFilter] = useState<Filter>("paid");
+  const [filter, setFilter] = useState<Filter>("pending");
   const [search, setSearch] = useState("");
   const [query, setQuery] = useState("");
   const [page, setPage] = useState(1);
@@ -46,7 +54,7 @@ export function OrdersPanel() {
 
   const { data, isLoading, isFetching, refetch } = useQuery({
     queryKey: ["admin-orders", filter, query, page],
-    queryFn: async () => unwrap(await getAdminOrders({ status: filter, search: query, page, pageSize: PAGE_SIZE })),
+    queryFn: async () => unwrap(await getAdminOrders({ fulfillment: filter, search: query, page, pageSize: PAGE_SIZE })),
     placeholderData: keepPreviousData,
   });
   const orders = data?.orders ?? [];
@@ -105,7 +113,7 @@ export function OrdersPanel() {
         <div className="rounded-xl border border-dashed border-border py-16 text-center">
           <ShoppingBag className="mx-auto h-8 w-8 text-muted-foreground" />
           <p className="mt-3 text-sm text-muted-foreground">
-            {query ? "No orders match your search." : filter === "all" ? "No orders yet." : `No ${filter} orders.`}
+            {query ? "No orders match your search." : filter === "all" ? "No paid orders yet." : `No ${filter} orders.`}
           </p>
         </div>
       ) : (
@@ -121,8 +129,18 @@ export function OrdersPanel() {
 }
 
 function OrderRow({ order: o }: { order: AdminOrder }) {
+  const qc = useQueryClient();
   const [open, setOpen] = useState(false);
   const itemCount = o.items.reduce((n, i) => n + i.quantity, 0);
+
+  const setFulfillment = useMutation({
+    mutationFn: async (fulfillment: FulfillmentStatus) => unwrap(await updateOrderFulfillment({ id: o.id, fulfillment })),
+    onSuccess: (_, fulfillment) => {
+      toast.success(`Order marked ${FULFILLMENT_LABEL[fulfillment].toLowerCase()}`);
+      qc.invalidateQueries({ queryKey: ["admin-orders"] });
+    },
+    onError: (e) => toast.error(e instanceof Error ? e.message : "Could not update order"),
+  });
 
   return (
     <li className="overflow-hidden rounded-xl border border-border bg-card">
@@ -134,8 +152,8 @@ function OrderRow({ order: o }: { order: AdminOrder }) {
         <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-2">
             <span className="font-semibold text-foreground">{o.customer.name}</span>
-            <span className={cn("rounded-full px-2.5 py-0.5 text-xs font-semibold capitalize", STATUS_STYLE[o.status])}>
-              {o.status}
+            <span className={cn("rounded-full px-2.5 py-0.5 text-xs font-semibold", STATUS_STYLE[o.fulfillment])}>
+              {FULFILLMENT_LABEL[o.fulfillment]}
             </span>
           </div>
           <p className="mt-1 text-xs text-muted-foreground">
@@ -144,13 +162,30 @@ function OrderRow({ order: o }: { order: AdminOrder }) {
           </p>
         </div>
         <div className="flex shrink-0 items-center gap-2">
-          <span className="font-bold text-foreground">{formatNaira(o.subtotal)}</span>
+          <span className="font-bold text-foreground">{formatNaira(o.total)}</span>
           <ChevronDown className={cn("h-4 w-4 text-muted-foreground transition-transform", open && "rotate-180")} />
         </div>
       </button>
 
       {open && (
         <div className="space-y-4 border-t border-border p-4 text-sm">
+          <div className="flex flex-wrap items-center gap-3">
+            <span id={`fulfillment-${o.id}`} className="font-medium text-foreground">Status</span>
+            <Select
+              value={o.fulfillment}
+              onValueChange={(v) => setFulfillment.mutate(v as FulfillmentStatus)}
+              disabled={setFulfillment.isPending}
+            >
+              <SelectTrigger className="h-11 w-40" aria-labelledby={`fulfillment-${o.id}`}><SelectValue /></SelectTrigger>
+              <SelectContent>
+                {(Object.keys(FULFILLMENT_LABEL) as FulfillmentStatus[]).map((f) => (
+                  <SelectItem key={f} value={f}>{FULFILLMENT_LABEL[f]}</SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+            {setFulfillment.isPending && <Loader2 className="h-4 w-4 animate-spin text-primary" />}
+          </div>
+
           <div className="grid gap-2 sm:grid-cols-2">
             <a href={`tel:${o.customer.phone}`} className="flex items-center gap-2 text-foreground hover:text-primary">
               <Phone className="h-4 w-4 text-muted-foreground" /> {o.customer.phone}
@@ -180,9 +215,18 @@ function OrderRow({ order: o }: { order: AdminOrder }) {
                 <span className="shrink-0 font-medium text-foreground">{formatNaira(i.lineTotal)}</span>
               </li>
             ))}
+            {o.delivery && (
+              <li className="flex items-center justify-between gap-3 px-3 py-2">
+                <div className="min-w-0">
+                  <p className="font-medium text-foreground">Delivery</p>
+                  <p className="truncate text-xs text-muted-foreground">{o.delivery.title}</p>
+                </div>
+                <span className="shrink-0 font-medium text-foreground">{o.delivery.fee ? formatNaira(o.delivery.fee) : "Free"}</span>
+              </li>
+            )}
             <li className="flex items-center justify-between px-3 py-2 font-bold text-foreground">
               <span>Total</span>
-              <span>{formatNaira(o.subtotal)}</span>
+              <span>{formatNaira(o.total)}</span>
             </li>
           </ul>
 

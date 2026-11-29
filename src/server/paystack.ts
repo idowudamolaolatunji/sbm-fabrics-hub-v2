@@ -2,6 +2,7 @@ import "server-only";
 import { connectDB } from "@/server/db";
 import { Order } from "@/server/models/Order";
 import { sendOrderPaidEmails } from "@/server/order-notifications";
+import { takeFromStock } from "@/server/stock";
 
 const PAYSTACK_API = "https://api.paystack.co";
 
@@ -95,9 +96,12 @@ export async function confirmOrderPayment(reference: string): Promise<PaymentOut
         },
       },
     );
-    // Only the call that actually flipped it to paid sends the emails: the webhook and the
-    // callback page can both get here, and Paystack retries webhooks.
-    if (marked.modifiedCount === 1) await sendOrderPaidEmails(String(order._id));
+    // Only the call that actually flipped it to paid sends the emails and takes from stock:
+    // the webhook and the callback page can both get here, and Paystack retries webhooks.
+    if (marked.modifiedCount === 1) {
+      await sendOrderPaidEmails(String(order._id));
+      await takeFromStock(order.items);
+    }
     return "paid";
   }
 

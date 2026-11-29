@@ -1,6 +1,9 @@
 import { Schema, model, models, type InferSchemaType, type Model } from "mongoose";
 
+// Payment state, set only by Paystack confirmation (src/server/paystack.ts).
 export const ORDER_STATUSES = ["pending", "paid", "failed"] as const;
+// What the admin sets once an order is paid.
+export const FULFILLMENT_STATUSES = ["pending", "fulfilled", "returned"] as const;
 
 // Snapshot of each line at checkout time, so later price or name edits never
 // change what a past order says was bought.
@@ -22,9 +25,15 @@ const OrderSchema = new Schema(
     // Also the Paystack transaction reference.
     reference: { type: String, required: true, unique: true },
     status: { type: String, enum: ORDER_STATUSES, required: true, default: "pending" },
+    fulfillment: { type: String, enum: FULFILLMENT_STATUSES, required: true, default: "pending" },
     items: { type: [OrderItemSchema], required: true },
-    subtotal: { type: Number, required: true }, // naira
-    // What Paystack must confirm, in kobo. Delivery is arranged separately, so this is the subtotal.
+    subtotal: { type: Number, required: true }, // naira, products only
+    // The delivery rate the customer picked, snapshotted like the items. Older orders have none.
+    delivery: {
+      type: new Schema({ title: { type: String, required: true }, fee: { type: Number, required: true, min: 0 } }, { _id: false }),
+      default: null,
+    },
+    // What Paystack must confirm, in kobo: subtotal plus delivery.
     amountKobo: { type: Number, required: true },
     currency: { type: String, required: true, default: "NGN" },
     customer: {
@@ -42,6 +51,7 @@ const OrderSchema = new Schema(
 );
 
 OrderSchema.index({ status: 1, createdAt: -1 });
+OrderSchema.index({ status: 1, fulfillment: 1, createdAt: -1 });
 
 export type OrderDoc = InferSchemaType<typeof OrderSchema>;
 

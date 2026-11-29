@@ -3,6 +3,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 import type { PublicProduct } from "@/lib/types";
 import { discountedPrice, lineTotal } from "@/lib/price";
+import { isSoldOut } from "@/lib/stock";
 
 // Client-side cart, kept in localStorage. Prices here are for display only:
 // checkout re-reads every product from the database and charges from that.
@@ -14,6 +15,8 @@ export type CartItem = {
   unit: string | null;
   unitPrice: number; // naira for one unit, after any discount (unrounded)
   minimumOrderQuantity: number;
+  /** Units left when added; null = not tracked. Checkout re-checks the real figure. */
+  stock: number | null;
   quantity: number;
 };
 
@@ -33,10 +36,14 @@ type CartContextValue = {
 
 const CartContext = createContext<CartContextValue | null>(null);
 
-const clampQuantity = (n: number, min = 1) => Math.min(MAX_QUANTITY, Math.max(min, Math.floor(n) || min));
+const clampQuantity = (n: number, min = 1, stock: number | null = null) =>
+  Math.min(Math.max(min, Math.min(MAX_QUANTITY, stock ?? MAX_QUANTITY)), Math.max(min, Math.floor(n) || min));
 
-export function canBuyOnline(product: Pick<PublicProduct, "price" | "availability">): boolean {
-  return product.price !== null && product.availability !== "out_of_stock";
+export function canBuyOnline(
+  product: Pick<PublicProduct, "price" | "availability" | "stock" | "minimumOrderQuantity">,
+): boolean {
+  if (product.price === null || product.availability === "out_of_stock") return false;
+  return product.stock === null || !isSoldOut(product.stock, product.minimumOrderQuantity);
 }
 
 export function CartProvider({ children }: { children: ReactNode }) {
@@ -51,7 +58,7 @@ export function CartProvider({ children }: { children: ReactNode }) {
         setItems(
           saved
             .filter((i) => i && typeof i.productId === "string")
-            .map((i) => ({ ...i, minimumOrderQuantity: i.minimumOrderQuantity ?? 1 })),
+            .map((i) => ({ ...i, minimumOrderQuantity: i.minimumOrderQuantity ?? 1, stock: i.stock ?? null })),
         );
       }
     } catch {
@@ -69,12 +76,13 @@ export function CartProvider({ children }: { children: ReactNode }) {
     if (!canBuyOnline(product)) return;
     const unitPrice = discountedPrice(product.price!, product.discountPercent);
     const min = product.minimumOrderQuantity;
+    const stock = product.stock;
     setItems((current) => {
       const existing = current.find((i) => i.productId === product.id);
       if (existing) {
         return current.map((i) =>
           i.productId === product.id
-            ? { ...i, unitPrice, minimumOrderQuantity: min, quantity: clampQuantity(i.quantity + (quantity ?? 1), min) }
+            ? { ...i, unitPrice, minimumOrderQuantity: min, stock, quantity: clampQuantity(i.quantity + (quantity ?? 1), min, stock) }
             : i,
         );
       }
@@ -87,7 +95,8 @@ export function CartProvider({ children }: { children: ReactNode }) {
           unit: product.priceUnit,
           unitPrice,
           minimumOrderQuantity: min,
-          quantity: clampQuantity(quantity ?? min, min),
+          stock,
+          quantity: clampQuantity(quantity ?? min, min, stock),
         },
       ];
     });
@@ -96,7 +105,7 @@ export function CartProvider({ children }: { children: ReactNode }) {
   const setQuantity = useCallback((productId: string, quantity: number) => {
     setItems((current) =>
       current.map((i) =>
-        i.productId === productId ? { ...i, quantity: clampQuantity(quantity, i.minimumOrderQuantity) } : i,
+        i.productId === productId ? { ...i, quantity: clampQuantity(quantity, i.minimumOrderQuantity, i.stock) } : i,
       ),
     );
   }, []);

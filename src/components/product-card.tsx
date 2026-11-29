@@ -6,11 +6,12 @@ import type { PublicProduct } from "@/lib/types";
 import { canOptimize } from "@/lib/image";
 import { productImageAlt, AVAILABILITY_LABELS, isAsoEbi, asoEbiOccasionFor } from "@/lib/site";
 import { AddToCartButton } from "@/components/add-to-cart-button";
+import { ProductPrice } from "@/components/product-price";
 
 export function ProductCard({ product }: { product: PublicProduct }) {
   const availability = product.availability;
   const soldOut = availability === "out_of_stock";
-  const onSale = !!product.salePriceText && !!product.discountPercent;
+  const onSale = product.price !== null && !!product.discountPercent;
   const asoEbi = isAsoEbi(product.category);
   const occasion = asoEbi ? asoEbiOccasionFor(product.name) : null;
 
@@ -81,14 +82,7 @@ export function ProductCard({ product }: { product: PublicProduct }) {
           {product.description && (
             <p className="mt-1.5 line-clamp-2 text-sm text-muted-foreground">{product.description}</p>
           )}
-          {onSale ? (
-            <span className="mt-4 flex items-baseline gap-2">
-              <span className="font-sans text-sm font-bold text-destructive">{product.salePriceText}</span>
-              <span className="font-sans text-xs font-medium text-muted-foreground line-through">{product.priceText}</span>
-            </span>
-          ) : (
-            <span className="mt-4 font-sans text-sm font-bold text-primary">{product.priceText}</span>
-          )}
+          <ProductPrice product={product} className="mt-4" />
         </div>
       </Link>
 

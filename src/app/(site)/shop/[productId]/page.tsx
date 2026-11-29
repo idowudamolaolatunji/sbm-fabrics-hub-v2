@@ -7,6 +7,7 @@ import { getServerQueryClient } from "@/lib/query-client.server";
 import { productQuery, recommendationsQuery } from "@/lib/queries";
 import { baseOpenGraph, baseTwitter } from "@/lib/seo";
 import { SITE, AVAILABILITY_SCHEMA_ORG, productImageAlt } from "@/lib/site";
+import { discountedPrice } from "@/lib/price";
 
 export const dynamic = "force-dynamic";
 
@@ -74,6 +75,9 @@ export default async function ProductPage({ params }: Props) {
       "@type": "Offer",
       availability: AVAILABILITY_SCHEMA_ORG[product.availability],
       priceCurrency: "NGN",
+      ...(product.price !== null
+        ? { price: Math.round(discountedPrice(product.price, product.discountPercent)) }
+        : {}),
     },
   };
 
