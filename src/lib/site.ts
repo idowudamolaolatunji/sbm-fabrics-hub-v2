@@ -109,23 +109,6 @@ export function phoneFromWhatsApp(number: string): { href: string; display: stri
   return { href, display };
 }
 
-export function productEnquiryLink(
-  product: { name: string; category?: string; priceText?: string; salePriceText?: string | null },
-  number: string = SITE.whatsappNumber,
-) {
-  const price = product.salePriceText || product.priceText;
-  const details = [
-    product.category ? `Category: ${product.category}` : null,
-    price ? `Price: ${price}` : null,
-  ]
-    .filter(Boolean)
-    .join(" · ");
-  const message = details
-    ? `Hi ${SITE.name}, I'd like to order "${product.name}" (${details}). Please confirm availability and how to complete my order.`
-    : `Hi ${SITE.name}, I'd like to order "${product.name}". Please confirm availability and how to complete my order.`;
-  return buildWhatsAppLink(message, number);
-}
-
 /* ------------------------------- Aso-ebi ---------------------------------- */
 // Aso-ebi is sold as coordinated group sets. Pricing is handled personally on
 // WhatsApp, so these cards swap prices for a WhatsApp-first enquiry flow.
