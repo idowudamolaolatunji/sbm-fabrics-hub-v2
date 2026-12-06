@@ -1,18 +1,22 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Image from "next/image";
 import { usePathname, useSearchParams } from "next/navigation";
 import { useSuspenseQuery } from "@tanstack/react-query";
 import { motion } from "motion/react";
-import { ArrowRight, Sparkles } from "lucide-react";
+import { ArrowRight, ChevronLeft, ChevronRight, Sparkles } from "lucide-react";
 import { ProductCard } from "@/components/product-card";
+import { saveBrowseList } from "@/lib/browse-list";
+import { discountedPrice } from "@/lib/price";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { AsoEbiServiceHeader, AsoEbiFooterCta } from "@/components/aso-ebi-service";
 import { AsoEbiGallery } from "@/components/aso-ebi-gallery";
 import { productsQuery } from "@/lib/queries";
 import { useCategories } from "@/lib/use-site-data";
 import { canOptimize } from "@/lib/image";
-import type { PublicCategory } from "@/lib/types";
+import { ASSETS } from "@/lib/assets";
+import type { PublicCategory, PublicProduct } from "@/lib/types";
 import {
   ANKARA_PARENT,
   ANKARA_TIERS,
@@ -26,6 +30,43 @@ import {
 import { cn } from "@/lib/utils";
 
 type ShopSearch = { category: string; tier: AnkaraTierKey | "all" };
+
+/** Products per page in the grid. */
+const PAGE_SIZE = 12;
+
+const SORTS = {
+  relevance: "Relevance",
+  newest: "Newest",
+  oldest: "Oldest",
+  "price-asc": "Price: low to high",
+  "price-desc": "Price: high to low",
+} as const;
+type SortKey = keyof typeof SORTS;
+
+const time = (p: PublicProduct) => (p.createdAt ? Date.parse(p.createdAt) : 0);
+/** What one unit costs now; products without a price sort last either way. */
+const unitPrice = (p: PublicProduct) => (p.price === null ? null : discountedPrice(p.price, p.discount));
+
+/** Relevance keeps the grid's own order (categories mixed on "All"). */
+function sortProducts(items: PublicProduct[], sort: SortKey): PublicProduct[] {
+  if (sort === "relevance") return items;
+  const sorted = [...items];
+  if (sort === "newest") sorted.sort((a, b) => time(b) - time(a));
+  else if (sort === "oldest") sorted.sort((a, b) => time(a) - time(b));
+  else {
+    const dir = sort === "price-asc" ? 1 : -1;
+    sorted.sort((a, b) => {
+      const pa = unitPrice(a);
+      const pb = unitPrice(b);
+      if (pa === null || pb === null) return pa === pb ? 0 : pa === null ? 1 : -1;
+      return (pa - pb) * dir;
+    });
+  }
+  return sorted;
+}
+
+// Behind the "The Collection" banner (first two show on mobile).
+const BANNER_IMAGES = [ASSETS.hero01, ASSETS.hero03, ASSETS.hero02, ASSETS.hero06];
 
 // Top-level category chips only (subcategories drill down via sub-chips).
 // Hide any top-level category that has no visible products (e.g. a collection
@@ -79,16 +120,35 @@ function parseShopSearch(params: URLSearchParams | null): ShopSearch {
   return { category: raw || "All", tier };
 }
 
+function parseSort(params: URLSearchParams | null): SortKey {
+  const raw = params?.get("sort") ?? "";
+  return raw in SORTS ? (raw as SortKey) : "relevance";
+}
+
 export function ShopView() {
   const searchParams = useSearchParams();
   const { category, tier } = parseShopSearch(searchParams);
+  const sort = parseSort(searchParams);
+  const requestedPage = Math.max(1, Number(searchParams?.get("page")) || 1);
   const pathname = usePathname() ?? "/shop";
+  const gridRef = useRef<HTMLDivElement>(null);
   // Filter changes are client-only (no server round-trip), like the original
   // TanStack search navigation: update the URL, then reset scroll to the top.
+  // The sort is kept; the page goes back to 1 unless one is given.
+  const writeUrl = (search: ShopSearch, nextSort: SortKey, page: number) => {
+    const params = new URLSearchParams({ category: search.category, tier: search.tier });
+    if (nextSort !== "relevance") params.set("sort", nextSort);
+    if (page > 1) params.set("page", String(page));
+    window.history.pushState(null, "", `${pathname}?${params.toString()}`);
+  };
   const navigate = ({ search }: { search: ShopSearch }) => {
-    const qs = new URLSearchParams({ category: search.category, tier: search.tier }).toString();
-    window.history.pushState(null, "", `${pathname}?${qs}`);
+    writeUrl(search, sort, 1);
     window.scrollTo({ top: 0 });
+  };
+  const changeSort = (next: SortKey) => writeUrl({ category, tier }, next, 1);
+  const goToPage = (page: number) => {
+    writeUrl({ category, tier }, sort, page);
+    gridRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
   };
   const { data } = useSuspenseQuery(productsQuery);
   const categories = useCategories();
@@ -140,7 +200,13 @@ export function ShopView() {
   }
 
   // Never render placeholder cards for products without an image.
-  filtered = filtered.filter((p) => !!p.imageUrl);
+  filtered = sortProducts(filtered.filter((p) => !!p.imageUrl), sort);
+  const pageCount = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
+  const page = Math.min(requestedPage, pageCount);
+  const pageItems = filtered.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE);
+  // What the product page's Previous / Next say they move through.
+  const tierCategory = isAnkaraView && tier !== "all" ? ANKARA_TIERS.find((t) => t.key === tier)?.category : undefined;
+  const browseLabel = subFilter !== "all" ? subFilter : tierCategory ?? (category === "All" ? "the shop" : category);
 
   // A representative image per tier for the showcase cards.
   const tierPreview = (categoryName: string) =>
@@ -148,11 +214,20 @@ export function ShopView() {
 
   return (
     <>
-      <section className="border-b border-border bg-secondary/50">
-        <div className="mx-auto max-w-6xl px-4 py-12 text-center sm:px-6 md:py-16">
-          <h1 className="font-serif text-3xl font-bold text-foreground sm:text-4xl">The Collection</h1>
-          <p className="mx-auto mt-3 max-w-xl text-balance text-muted-foreground">
-            Tap any fabric to enquire instantly on WhatsApp. Wholesale and retail orders welcome.
+      <section className="relative overflow-hidden bg-[var(--indigo-deep)] text-primary-foreground">
+        {/* Homepage photos side by side (they're all portrait, so one alone crops badly when wide). */}
+        <div className="absolute inset-0 grid grid-cols-2 md:grid-cols-4" aria-hidden>
+          {BANNER_IMAGES.map((src, i) => (
+            <div key={src} className={cn("relative", i >= 2 && "hidden md:block")}>
+              <Image src={src} alt="" fill priority sizes="(min-width: 768px) 25vw, 50vw" className="object-cover" />
+            </div>
+          ))}
+        </div>
+        <div className="absolute inset-0 bg-indigo-deep/75" aria-hidden />
+        <div className="relative mx-auto max-w-6xl px-4 py-16 text-center sm:px-6 md:py-24">
+          <h1 className="font-serif text-4xl font-bold sm:text-5xl">The Collection</h1>
+          <p className="mx-auto mt-4 max-w-xl text-balance text-lg text-primary-foreground/90">
+            Browse our fabrics, add to your cart and pay securely online. Wholesale and retail orders welcome.
           </p>
         </div>
       </section>
@@ -187,7 +262,10 @@ export function ShopView() {
               <button
                 key={sub}
                 type="button"
-                onClick={() => setSubFilter(sub)}
+                onClick={() => {
+                  setSubFilter(sub);
+                  if (page > 1) writeUrl({ category, tier }, sort, 1);
+                }}
                 className={cn(
                   "rounded-full border px-3 py-1 text-xs font-medium transition-colors",
                   subFilter === sub
@@ -292,11 +370,36 @@ export function ShopView() {
           </section>
         )}
 
+        {/* Sort — not on the Aso-ebi editorial view */}
+        {!isAsoEbiView && filtered.length > 1 && (
+          <div ref={gridRef} className="mt-8 flex scroll-mt-24 items-center justify-between gap-3">
+            <p className="text-sm text-muted-foreground">
+              {filtered.length} fabric{filtered.length === 1 ? "" : "s"}
+            </p>
+            <Select value={sort} onValueChange={(v) => changeSort(v as SortKey)}>
+              <SelectTrigger className="w-48" aria-label="Sort fabrics">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent align="end">
+                {(Object.keys(SORTS) as SortKey[]).map((key) => (
+                  <SelectItem key={key} value={key}>
+                    {SORTS[key]}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
+        )}
+
         {/* Grid — hidden on the Aso-ebi editorial view */}
         {!isAsoEbiView && (filtered.length > 0 ? (
           <motion.div
-            key={`${category}-${tier}`}
-            className="mt-8 grid grid-cols-2 gap-4 sm:gap-6 md:grid-cols-3 lg:grid-cols-4"
+            key={`${category}-${tier}-${sort}-${page}`}
+            className="mt-5 grid grid-cols-2 gap-2.5 sm:gap-6 md:grid-cols-3 lg:grid-cols-4"
+            // Opening a product remembers this grid, so its page's Next follows the same filter.
+            onClickCapture={(e) => {
+              if ((e.target as HTMLElement).closest("a")) saveBrowseList({ ids: filtered.map((p) => p.id), label: browseLabel });
+            }}
             initial="hidden"
             animate="show"
             variants={{
@@ -304,7 +407,7 @@ export function ShopView() {
               show: { transition: { staggerChildren: 0.06 } },
             }}
           >
-            {filtered.map((product) => (
+            {pageItems.map((product) => (
               <motion.div
                 key={product.id}
                 variants={{
@@ -321,7 +424,43 @@ export function ShopView() {
             {data.error ?? "No fabrics in this category yet — check back soon."}
           </div>
         ))}
+
+        {!isAsoEbiView && pageCount > 1 && (
+          <Pager page={page} pageCount={pageCount} onPage={goToPage} />
+        )}
       </div>
     </>
+  );
+}
+
+/** Previous, page numbers (with gaps on long runs) and Next under the grid. */
+function Pager({ page, pageCount, onPage }: { page: number; pageCount: number; onPage: (page: number) => void }) {
+  const shown = Array.from({ length: pageCount }, (_, i) => i + 1).filter(
+    (n) => n === 1 || n === pageCount || Math.abs(n - page) <= 1,
+  );
+  const step = "inline-flex h-10 min-w-10 items-center justify-center gap-1 rounded-full border px-3 text-sm font-medium transition-colors disabled:pointer-events-none disabled:opacity-40";
+  return (
+    <nav aria-label="Pages" className="mt-10 flex flex-wrap items-center justify-center gap-2">
+      <button type="button" className={cn(step, "border-border bg-card hover:border-primary/40 hover:text-primary")}
+        disabled={page === 1} onClick={() => onPage(page - 1)}>
+        <ChevronLeft className="h-4 w-4" /> <span className="hidden sm:inline">Previous</span>
+      </button>
+      {shown.map((n, i) => (
+        <span key={n} className="flex items-center gap-2">
+          {i > 0 && n - shown[i - 1] > 1 && <span className="text-muted-foreground" aria-hidden>…</span>}
+          <button type="button" aria-current={n === page ? "page" : undefined} aria-label={`Page ${n}`}
+            onClick={() => onPage(n)}
+            className={cn(step, n === page
+              ? "border-primary bg-primary text-primary-foreground"
+              : "border-border bg-card hover:border-primary/40 hover:text-primary")}>
+            {n}
+          </button>
+        </span>
+      ))}
+      <button type="button" className={cn(step, "border-border bg-card hover:border-primary/40 hover:text-primary")}
+        disabled={page === pageCount} onClick={() => onPage(page + 1)}>
+        <span className="hidden sm:inline">Next</span> <ChevronRight className="h-4 w-4" />
+      </button>
+    </nav>
   );
 }

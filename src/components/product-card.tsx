@@ -7,11 +7,12 @@ import { canOptimize } from "@/lib/image";
 import { productImageAlt, AVAILABILITY_LABELS, isAsoEbi, asoEbiOccasionFor } from "@/lib/site";
 import { AddToCartButton } from "@/components/add-to-cart-button";
 import { ProductPrice } from "@/components/product-price";
+import { discountLabel } from "@/lib/promotions";
 
 export function ProductCard({ product }: { product: PublicProduct }) {
   const availability = product.availability;
   const soldOut = availability === "out_of_stock";
-  const onSale = product.price !== null && !!product.discountPercent;
+  const onSale = product.price !== null && !!product.discount;
   const asoEbi = isAsoEbi(product.category);
   const occasion = asoEbi ? asoEbiOccasionFor(product.name) : null;
 
@@ -54,9 +55,9 @@ export function ProductCard({ product }: { product: PublicProduct }) {
               {product.category}
             </span>
           )}
-          {onSale && (
+          {onSale && product.discount && (
             <span className="absolute left-3 bottom-3 rounded-full bg-destructive px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide text-destructive-foreground shadow-sm">
-              -{product.discountPercent}% off
+              {product.discount.type === "percent" ? "-" : ""}{discountLabel(product.discount)}
             </span>
           )}
           <span

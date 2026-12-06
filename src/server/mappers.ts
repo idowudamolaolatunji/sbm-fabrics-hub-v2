@@ -26,6 +26,14 @@ import type { ContactMessageDoc } from "@/server/models/ContactMessage";
 import type { CircleSubscriberDoc } from "@/server/models/CircleSubscriber";
 import type { OrderDoc } from "@/server/models/Order";
 import type { DeliveryRateDoc } from "@/server/models/DeliveryRate";
+import type { PromotionDoc } from "@/server/models/Promotion";
+import {
+  legacyDiscount,
+  promotionStatus,
+  type AdminPromotion,
+  type DiscountType,
+  type PromotionScope,
+} from "@/lib/promotions";
 
 type WithId<T> = T & { _id: Types.ObjectId; createdAt?: Date; updatedAt?: Date };
 
@@ -42,11 +50,31 @@ export function toPublicProduct(r: WithId<ProductDoc>): PublicProduct {
     stock: r.stock ?? null,
     description: r.description ?? "",
     imageUrl: r.imageUrl ?? null,
+    images: r.images?.length ? r.images : r.imageUrl ? [r.imageUrl] : [],
     inStock: r.inStock,
     availability: r.availability as AvailabilityStatus,
     isFeatured: r.isFeatured,
     isVisible: r.isVisible,
-    discountPercent: r.discountPercent ?? null,
+    createdAt: iso(r.createdAt),
+    // Only the product's own older "% off" here; withDiscounts() adds live promotions.
+    discount: legacyDiscount(r.discountPercent),
+  };
+}
+
+export function toAdminPromotion(r: WithId<PromotionDoc>): AdminPromotion {
+  return {
+    id: String(r._id),
+    name: r.name,
+    type: r.type as DiscountType,
+    value: r.value,
+    scope: r.scope as PromotionScope,
+    categories: r.categories ?? [],
+    productIds: (r.products ?? []).map(String),
+    startsAt: iso(r.startsAt),
+    endsAt: iso(r.endsAt),
+    isActive: r.isActive,
+    status: promotionStatus(r),
+    createdAt: iso(r.createdAt) ?? "",
   };
 }
 

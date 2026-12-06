@@ -167,7 +167,7 @@ export function HomeView() {
             <h2 className="mt-2 font-serif text-2xl font-bold text-foreground sm:text-3xl">Featured fabrics</h2>
           </div>
           <motion.div
-            className="grid grid-cols-2 gap-4 sm:gap-6 md:grid-cols-3"
+            className="grid grid-cols-2 gap-2.5 sm:gap-6 md:grid-cols-3"
             initial="hidden"
             whileInView="show"
             viewport={{ once: true, amount: 0.15 }}

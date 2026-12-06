@@ -36,8 +36,12 @@ type CartContextValue = {
 
 const CartContext = createContext<CartContextValue | null>(null);
 
-const clampQuantity = (n: number, min = 1, stock: number | null = null) =>
-  Math.min(Math.max(min, Math.min(MAX_QUANTITY, stock ?? MAX_QUANTITY)), Math.max(min, Math.floor(n) || min));
+// Quantities come in multiples of the minimum order (min 5 → 5, 10, 15…), capped by stock.
+export const clampQuantity = (n: number, min = 1, stock: number | null = null) => {
+  const top = Math.max(min, Math.floor(Math.min(MAX_QUANTITY, stock ?? MAX_QUANTITY) / min) * min);
+  const snapped = Math.round((Math.floor(n) || min) / min) * min;
+  return Math.min(top, Math.max(min, snapped));
+};
 
 export function canBuyOnline(
   product: Pick<PublicProduct, "price" | "availability" | "stock" | "minimumOrderQuantity">,
@@ -58,7 +62,12 @@ export function CartProvider({ children }: { children: ReactNode }) {
         setItems(
           saved
             .filter((i) => i && typeof i.productId === "string")
-            .map((i) => ({ ...i, minimumOrderQuantity: i.minimumOrderQuantity ?? 1, stock: i.stock ?? null })),
+            .map((i) => {
+              const min = i.minimumOrderQuantity ?? 1;
+              const stock = i.stock ?? null;
+              // Older carts may hold amounts that aren't a multiple of the minimum.
+              return { ...i, minimumOrderQuantity: min, stock, quantity: clampQuantity(i.quantity, min, stock) };
+            }),
         );
       }
     } catch {
@@ -74,7 +83,7 @@ export function CartProvider({ children }: { children: ReactNode }) {
   // quantity defaults to the product's minimum order.
   const add = useCallback((product: PublicProduct, quantity?: number) => {
     if (!canBuyOnline(product)) return;
-    const unitPrice = discountedPrice(product.price!, product.discountPercent);
+    const unitPrice = discountedPrice(product.price!, product.discount);
     const min = product.minimumOrderQuantity;
     const stock = product.stock;
     setItems((current) => {
@@ -82,7 +91,7 @@ export function CartProvider({ children }: { children: ReactNode }) {
       if (existing) {
         return current.map((i) =>
           i.productId === product.id
-            ? { ...i, unitPrice, minimumOrderQuantity: min, stock, quantity: clampQuantity(i.quantity + (quantity ?? 1), min, stock) }
+            ? { ...i, unitPrice, minimumOrderQuantity: min, stock, quantity: clampQuantity(i.quantity + (quantity ?? min), min, stock) }
             : i,
         );
       }

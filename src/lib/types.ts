@@ -1,6 +1,11 @@
 // Plain, serialisable shapes shared by server data functions, server actions
 // and client components. (Mongo documents never cross the server boundary.)
 
+import type { ProductDiscount } from "@/lib/promotions";
+
+/** Most photos a product can have. */
+export const MAX_PRODUCT_IMAGES = 3;
+
 export type AvailabilityStatus = "in_stock" | "out_of_stock";
 
 export type PublicProduct = {
@@ -16,13 +21,18 @@ export type PublicProduct = {
   /** Units left; null = not tracked. */
   stock: number | null;
   description: string;
-  /** Public Cloudinary URL (or null when the product has no photo yet). */
+  /** Public Cloudinary URL of the main photo (or null when the product has no photo yet). */
   imageUrl: string | null;
+  /** Every photo in order, the main one first (up to MAX_PRODUCT_IMAGES); [] = none. */
+  images: string[];
   inStock: boolean;
   availability: AvailabilityStatus;
   isFeatured: boolean;
   isVisible: boolean;
-  discountPercent: number | null;
+  /** When it was added (ISO); the shop's Newest / Oldest sort. */
+  createdAt: string | null;
+  /** The discount running on it now (best of the live promotions); null = full price. */
+  discount: ProductDiscount | null;
 };
 
 export type CategoryShowcaseTile = { name: string; images: string[] };

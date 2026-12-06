@@ -4,6 +4,10 @@ import { z } from "zod";
 import { connectDB } from "@/server/db";
 import { Product, AVAILABILITY_VALUES } from "@/server/models/Product";
 import { ContactMessage } from "@/server/models/ContactMessage";
+import { Order } from "@/server/models/Order";
+import { BlogPost } from "@/server/models/BlogPost";
+import { destroyProductImages } from "@/server/cloudinary";
+import { MAX_PRODUCT_IMAGES } from "@/lib/types";
 import { SiteSettings } from "@/server/models/SiteSettings";
 import { toContactMessage, toPublicProduct } from "@/server/mappers";
 import * as data from "@/server/data/products";
@@ -120,6 +124,11 @@ const productInput = z.object({
   stock: z.number().int("Stock must be a whole number").min(0).max(1_000_000).nullable().optional().default(null),
   description: z.string().trim().max(600).optional().default(""),
   imageUrl: z.string().trim().max(600).nullable().optional(),
+  // Every photo, main first. Left out by the list's quick toggles, which keep the photos.
+  images: z
+    .array(z.string().trim().url().max(600))
+    .max(MAX_PRODUCT_IMAGES, `Up to ${MAX_PRODUCT_IMAGES} images per product`)
+    .optional(),
   availability: z.enum(AVAILABILITY_VALUES).optional().default("in_stock"),
   isFeatured: z.boolean().optional().default(false),
   isVisible: z.boolean().optional().default(true),
@@ -127,6 +136,32 @@ const productInput = z.object({
 });
 
 const updateInput = productInput.extend({ id: objectIdSchema });
+
+/** imageUrl and images as stored: the main photo is always the first image. */
+function imageFields(values: z.infer<typeof productInput>) {
+  if (values.images === undefined) return { imageUrl: values.imageUrl ?? null };
+  const images = [...new Set(values.images)];
+  return { imageUrl: images[0] ?? null, images };
+}
+
+/**
+ * Deletes photos taken off a product from Cloudinary, unless something still
+ * shows them: another product, a past order's snapshot or a blog post.
+ */
+async function destroyUnusedImages(urls: string[]) {
+  if (urls.length === 0) return;
+  const [products, orders, posts] = await Promise.all([
+    Product.find({ $or: [{ imageUrl: { $in: urls } }, { images: { $in: urls } }] }).select("imageUrl images").lean(),
+    Order.distinct("items.imageUrl", { "items.imageUrl": { $in: urls } }),
+    BlogPost.distinct("featuredImageUrl", { featuredImageUrl: { $in: urls } }),
+  ]);
+  const inUse = new Set<string>([...orders, ...posts].map(String));
+  for (const p of products) {
+    if (p.imageUrl) inUse.add(p.imageUrl);
+    for (const url of p.images ?? []) inUse.add(url);
+  }
+  await destroyProductImages(urls.filter((url) => !inUse.has(url)));
+}
 
 /** The price, unit, minimum and stock fields as stored; tracked stock that can't fill a minimum order forces out of stock. */
 function pricingFields(values: z.infer<typeof productInput>) {
@@ -144,7 +179,7 @@ function pricingFields(values: z.infer<typeof productInput>) {
 
 export async function getAdminProducts() {
   return adminAction(async () => {
-    const rows = await Product.find({}).sort({ sortOrder: 1, createdAt: 1 }).lean();
+    const rows = await Product.find({}).sort({ createdAt: -1, _id: -1 }).lean();
     return { products: rows.map(toPublicProduct) };
   }, "Could not load products");
 }
@@ -157,7 +192,7 @@ export async function createProduct(input: unknown) {
       category: values.category,
       ...pricingFields(values),
       description: values.description ?? "",
-      imageUrl: values.imageUrl ?? null,
+      ...imageFields(values),
       isFeatured: values.isFeatured,
       isVisible: values.isVisible,
       discountPercent: values.discountPercent ?? null,
@@ -170,7 +205,7 @@ export async function createProduct(input: unknown) {
 export async function updateProduct(input: unknown) {
   return adminAction(async () => {
     const values = updateInput.parse(input);
-    const prior = await Product.findById(values.id).select("discountPercent").lean();
+    const prior = await Product.findById(values.id).select("discountPercent imageUrl images").lean();
     if (!prior) throw new UserFacingError("Product not found");
 
     // The edit dialog / quick toggles don't send `discountPercent`; keep any
@@ -187,13 +222,18 @@ export async function updateProduct(input: unknown) {
           category: values.category,
           ...pricing,
           description: values.description ?? "",
-          imageUrl: values.imageUrl ?? null,
+          ...imageFields(values),
           isFeatured: values.isFeatured,
           isVisible: values.isVisible,
           discountPercent: discount,
         },
       },
     );
+    // Photos removed in the form are deleted from Cloudinary too.
+    if (values.images !== undefined) {
+      const before = prior.images?.length ? prior.images : prior.imageUrl ? [prior.imageUrl] : [];
+      await destroyUnusedImages(before.filter((url) => !values.images!.includes(url)));
+    }
     // No email when the admin marks something out of stock themselves; only automatic
     // sell-outs after a paid order email the owner (src/server/stock.ts).
     revalidateSite();
@@ -275,7 +315,7 @@ export async function bulkUpdatePrices(input: unknown) {
         skipped += 1;
         continue;
       }
-      // Any running promotion is a percentage, so it follows the new price by itself.
+      // Promotions are worked out from the current price, so they follow the new price by themselves.
       try {
         await Product.updateOne({ _id: row._id }, { $set: { price: next } });
         updated += 1;
@@ -289,22 +329,8 @@ export async function bulkUpdatePrices(input: unknown) {
 }
 
 /* ------------------------- Promotional discounts -------------------------- */
-
-export async function applyBulkDiscount(input: unknown) {
-  return adminAction(async () => {
-    const values = z
-      .object({ category: z.string().max(60), percent: z.number().int().min(1).max(99) })
-      .parse(input);
-    const filter = categoryFilter(values.category);
-    // Products without a price can't be discounted.
-    const [result, total] = await Promise.all([
-      Product.updateMany({ ...filter, price: { $gt: 0 } }, { $set: { discountPercent: values.percent } }),
-      Product.countDocuments(filter),
-    ]);
-    revalidateSite();
-    return { updated: result.modifiedCount, skipped: total - result.matchedCount };
-  }, "Could not apply discount");
-}
+// Discounts now live in Promotions (src/actions/promotions.ts). This only clears the
+// older per-product "% off" left by the previous tool.
 
 export async function clearDiscounts(input: unknown) {
   return adminAction(async () => {

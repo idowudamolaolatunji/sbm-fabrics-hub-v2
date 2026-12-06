@@ -1,7 +1,6 @@
 "use client";
 
 import Link from "next/link";
-import Image from "next/image";
 import { useSuspenseQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { ArrowLeft, ShieldCheck, Truck, Clock } from "lucide-react";
@@ -11,10 +10,12 @@ import { AddToCartButton } from "@/components/add-to-cart-button";
 import { QuantityStepper } from "@/components/quantity-stepper";
 import { ProductPrice } from "@/components/product-price";
 import { discountedPrice, formatNaira, lineTotal, quantityLabel } from "@/lib/price";
+import { discountLabel } from "@/lib/promotions";
 import { canBuyOnline } from "@/lib/cart";
 import { productQuery, recommendationsQuery } from "@/lib/queries";
 import { productImageAlt, productImageCaption, AVAILABILITY_LABELS } from "@/lib/site";
-import { canOptimize } from "@/lib/image";
+import { ProductGallery } from "@/components/product-gallery";
+import { NextProductNav } from "@/components/next-product-nav";
 import { useRecordVisit } from "@/hooks/use-record-visit";
 
 const TRUST = [
@@ -32,7 +33,7 @@ export function ProductDetailView({ productId }: { productId: string }) {
   const recommended = recData.products.filter((p) => !!p.imageUrl);
   const availability = product.availability;
   const soldOut = availability === "out_of_stock";
-  const onSale = product.price !== null && !!product.discountPercent;
+  const onSale = product.price !== null && !!product.discount;
   // Never let the stepper go past what's left (tracked stock only).
   const maxQuantity = product.stock ?? undefined;
 
@@ -49,18 +50,18 @@ export function ProductDetailView({ productId }: { productId: string }) {
         <div className="mt-6 grid gap-8 md:grid-cols-2 md:gap-12">
           {/* Image */}
           <figure className="m-0">
-            <div className="relative aspect-[4/5] w-full overflow-hidden rounded-2xl bg-[var(--indigo-deep)] shadow-[var(--shadow-card)]">
-              {product.imageUrl ? (
-                <Image
-                  src={product.imageUrl}
-                  alt={productImageAlt(product.name, product.category)}
-                  fill
-                  priority
-                  sizes="(min-width: 1152px) 540px, (min-width: 768px) 50vw, 100vw"
-                  unoptimized={!canOptimize(product.imageUrl)}
-                  className="h-full w-full object-cover"
-                />
-              ) : (
+            {product.images.length > 0 ? (
+              <ProductGallery
+                images={product.images}
+                alt={productImageAlt(product.name, product.category)}
+                overlay={
+                  <span className="pointer-events-none absolute left-4 top-4 rounded-full bg-background/90 px-3 py-1 text-xs font-semibold uppercase tracking-wide text-primary">
+                    {product.category}
+                  </span>
+                }
+              />
+            ) : (
+              <div className="relative aspect-[4/5] w-full overflow-hidden rounded-2xl bg-[var(--indigo-deep)] shadow-[var(--shadow-card)]">
                 <div
                   className="weave-texture-light flex h-full w-full items-center justify-center"
                   role="img"
@@ -68,11 +69,11 @@ export function ProductDetailView({ productId }: { productId: string }) {
                 >
                   <span className="font-serif text-lg tracking-wide text-primary-foreground/45">SBM</span>
                 </div>
-              )}
-              <span className="absolute left-4 top-4 rounded-full bg-background/90 px-3 py-1 text-xs font-semibold uppercase tracking-wide text-primary">
-                {product.category}
-              </span>
-            </div>
+                <span className="absolute left-4 top-4 rounded-full bg-background/90 px-3 py-1 text-xs font-semibold uppercase tracking-wide text-primary">
+                  {product.category}
+                </span>
+              </div>
+            )}
             <figcaption className="mt-2.5 text-center text-xs leading-relaxed text-muted-foreground">
               {productImageCaption(product.name, product.category)}
             </figcaption>
@@ -87,7 +88,7 @@ export function ProductDetailView({ productId }: { productId: string }) {
               <ProductPrice product={product} size="lg" />
               {onSale && (
                 <span className="rounded-full bg-destructive px-2 py-0.5 text-[11px] font-bold uppercase tracking-wide text-destructive-foreground">
-                  -{product.discountPercent}%
+                  {product.discount && (product.discount.type === "percent" ? `-${product.discount.value}%` : discountLabel(product.discount))}
                 </span>
               )}
               <span
@@ -129,7 +130,7 @@ export function ProductDetailView({ productId }: { productId: string }) {
                     <span className="text-sm text-muted-foreground" aria-live="polite">
                       {quantityLabel(quantity, product.priceUnit)}:{" "}
                       <span className="font-semibold text-foreground">
-                        {formatNaira(lineTotal(discountedPrice(product.price!, product.discountPercent), quantity))}
+                        {formatNaira(lineTotal(discountedPrice(product.price!, product.discount), quantity))}
                       </span>
                     </span>
                   )}
@@ -151,6 +152,8 @@ export function ProductDetailView({ productId }: { productId: string }) {
           </div>
         </div>
 
+        <NextProductNav product={product} />
+
         {/* AI smart recommendations */}
         {recommended.length > 0 && (
           <section className="mt-16 md:mt-20">
@@ -162,7 +165,7 @@ export function ProductDetailView({ productId }: { productId: string }) {
                 You may also like
               </h2>
             </div>
-            <div className="grid grid-cols-2 gap-4 sm:gap-6 md:grid-cols-4">
+            <div className="grid grid-cols-2 gap-2.5 sm:gap-6 md:grid-cols-4">
               {recommended.map((p) => (
                 <ProductCard key={p.id} product={p} />
               ))}

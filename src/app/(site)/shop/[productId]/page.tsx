@@ -76,7 +76,7 @@ export default async function ProductPage({ params }: Props) {
       availability: AVAILABILITY_SCHEMA_ORG[product.availability],
       priceCurrency: "NGN",
       ...(product.price !== null
-        ? { price: Math.round(discountedPrice(product.price, product.discountPercent)) }
+        ? { price: Math.round(discountedPrice(product.price, product.discount)) }
         : {}),
     },
   };
@@ -88,7 +88,7 @@ export default async function ProductPage({ params }: Props) {
         dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd).replace(/</g, "\\u003c") }}
       />
       <HydrationBoundary state={dehydrate(queryClient)}>
-        <ProductDetailView productId={productId} />
+        <ProductDetailView key={productId} productId={productId} />
       </HydrationBoundary>
     </>
   );

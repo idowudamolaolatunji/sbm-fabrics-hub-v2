@@ -3,10 +3,13 @@
 // and `minimumOrderQuantity` (fewest units a customer can buy).
 // Display text like "₦5,400 / yard" is built from them, never stored.
 
-/** Unit price after any promotion. Not rounded — see `lineTotal`. */
-export function discountedPrice(price: number, discountPercent: number | null | undefined): number {
-  if (!discountPercent || discountPercent <= 0 || discountPercent >= 100) return price;
-  return price * (1 - discountPercent / 100);
+import type { ProductDiscount } from "@/lib/promotions";
+
+/** Unit price after any promotion (a percent, or naira off each unit). Not rounded — see `lineTotal`. */
+export function discountedPrice(price: number, discount: Pick<ProductDiscount, "type" | "value"> | null | undefined): number {
+  if (!discount || discount.value <= 0) return price;
+  if (discount.type === "fixed") return discount.value < price ? price - discount.value : price;
+  return discount.value < 100 ? price * (1 - discount.value / 100) : price;
 }
 
 /** Whole naira for a cart line: 6 yards of "₦25,000 / 6 yards" is exactly ₦25,000. */

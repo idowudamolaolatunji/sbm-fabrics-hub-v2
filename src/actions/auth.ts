@@ -7,6 +7,8 @@ import { z } from "zod";
 import { signIn, signOut } from "@/auth";
 import { connectDB } from "@/server/db";
 import { AdminUser } from "@/server/models/AdminUser";
+import { adminAction, UserFacingError } from "@/server/admin-action";
+import { requireAdmin } from "@/server/require-admin";
 import { SITE_URL } from "@/lib/site-url";
 
 const RESET_TTL_MINUTES = 30;
@@ -112,4 +114,33 @@ export async function resetPassword(input: unknown) {
     console.error("[auth] password reset failed", error);
     return { ok: false as const, error: "Could not reset your password. Please try again." };
   }
+}
+
+/* ----------------------------- Change password ----------------------------- */
+
+const changeSchema = z.object({
+  currentPassword: z.string().min(1, "Please enter your current password").max(200),
+  newPassword: z.string().min(10, "Please use a password of at least 10 characters").max(200),
+});
+
+// For a signed-in admin (Settings): the current password must be right before it's replaced.
+export async function changePassword(input: unknown) {
+  return adminAction(async () => {
+    const { currentPassword, newPassword } = changeSchema.parse(input);
+    const { id } = await requireAdmin();
+    const user = await AdminUser.findById(id).select("passwordHash").lean();
+    if (!user || !(await bcrypt.compare(currentPassword, user.passwordHash))) {
+      throw new UserFacingError("Your current password is incorrect");
+    }
+    if (await bcrypt.compare(newPassword, user.passwordHash)) {
+      throw new UserFacingError("Please choose a different password from your current one");
+    }
+    const passwordHash = await bcrypt.hash(newPassword, 12);
+    // Also cancels any reset link still waiting in the inbox.
+    await AdminUser.updateOne(
+      { _id: id },
+      { $set: { passwordHash, resetTokenHash: null, resetTokenExpiresAt: null, resetRequestedAt: null } },
+    );
+    return undefined;
+  }, "Could not change your password. Please try again.");
 }

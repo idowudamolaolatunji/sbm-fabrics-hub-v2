@@ -16,7 +16,7 @@ export function ProductPrice({
   size = "sm",
   className,
 }: {
-  product: Pick<PublicProduct, "price" | "priceUnit" | "minimumOrderQuantity" | "discountPercent">;
+  product: Pick<PublicProduct, "price" | "priceUnit" | "minimumOrderQuantity" | "discount">;
   size?: "sm" | "lg";
   className?: string;
 }) {
@@ -27,10 +27,10 @@ export function ProductPrice({
   const min = product.minimumOrderQuantity;
   const regular = minimumOrderLabel(product.price, product.priceUnit, min);
 
-  return product.discountPercent ? (
+  return product.discount ? (
     <span className={cn("flex flex-wrap items-baseline gap-x-2", className)}>
       <span className={cn("font-sans font-bold text-destructive", big ? "text-xl" : "text-sm")}>
-        {minimumOrderLabel(discountedPrice(product.price, product.discountPercent), product.priceUnit, min)}
+        {minimumOrderLabel(discountedPrice(product.price, product.discount), product.priceUnit, min)}
       </span>
       <span className={cn("font-sans font-medium text-muted-foreground line-through", big ? "text-sm" : "text-xs")}>
         {regular}

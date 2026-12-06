@@ -6,7 +6,7 @@ import { toast } from "sonner";
 import {
   Plus, Pencil, Trash2, LogOut, Loader2, Upload, MessageSquare, Package,
   FolderTree, Settings, TrendingUp, Sparkles, BadgePercent, Newspaper,
-  Users, ShoppingBag, LayoutDashboard, Menu, Search, Truck,
+  Users, ShoppingBag, LayoutDashboard, Menu, Search, Truck, X, Star,
 } from "lucide-react";
 import { BrandMark } from "@/components/brand-mark";
 import { Button } from "@/components/ui/button";
@@ -37,13 +37,13 @@ import {
   type AvailabilityState,
 } from "@/lib/site";
 import { getAdminProducts, createProduct, updateProduct, deleteProduct } from "@/actions/products";
-import type { PublicProduct, AvailabilityStatus } from "@/lib/types";
+import { MAX_PRODUCT_IMAGES, type PublicProduct, type AvailabilityStatus } from "@/lib/types";
 import { CategoriesPanel } from "@/components/admin/categories-panel";
 import { TestimonialsPanel } from "@/components/admin/testimonials-panel";
 import { EnquiriesPanel } from "@/components/admin/enquiries-panel";
 import { BulkPricePanel } from "@/components/admin/bulk-price-panel";
 import { PromotionsPanel } from "@/components/admin/promotions-panel";
-import { BannerPanel, BusinessPanel } from "@/components/admin/settings-panels";
+import { BannerPanel, BusinessPanel, PasswordPanel } from "@/components/admin/settings-panels";
 import { BlogPanel } from "@/components/admin/blog-panel";
 import { CirclePanel } from "@/components/admin/circle-panel";
 import { OrdersPanel } from "@/components/admin/orders-panel";
@@ -147,8 +147,8 @@ type FormState = {
   /** Blank = stock not tracked. */
   stock: string;
   description: string;
-  imageUrl: string | null;
-  imagePreview: string | null;
+  /** Every photo, the main one first: its Cloudinary URL and what to preview it with. */
+  images: { url: string; preview: string }[];
   availability: AvailabilityStatus;
   isFeatured: boolean;
   isVisible: boolean;
@@ -183,7 +183,7 @@ function Dashboard({ onSignOut }: { onSignOut: () => void }) {
   const emptyForm = (): FormState => ({
     name: "", category: categoryNames[0] ?? "", price: null, priceUnit: "yard", minimumOrderQuantity: "1", stock: "",
     description: "",
-    imageUrl: null, imagePreview: null, availability: "in_stock", isFeatured: false, isVisible: true,
+    images: [], availability: "in_stock", isFeatured: false, isVisible: true,
   });
 
   const [dialogOpen, setDialogOpen] = useState(false);
@@ -219,7 +219,7 @@ function Dashboard({ onSignOut }: { onSignOut: () => void }) {
         name: f.name, category: f.category, price: f.price, priceUnit: f.priceUnit,
         minimumOrderQuantity: Number(f.minimumOrderQuantity),
         stock: f.stock.trim() === "" ? null : Number(f.stock),
-        description: f.description, imageUrl: f.imageUrl,
+        description: f.description, imageUrl: f.images[0]?.url ?? null, images: f.images.map((i) => i.url),
         availability: f.availability, isFeatured: f.isFeatured, isVisible: f.isVisible,
       };
       if (f.id) return unwrap(await updateProduct({ ...payload, id: f.id }));
@@ -259,16 +259,29 @@ function Dashboard({ onSignOut }: { onSignOut: () => void }) {
     setForm({
       id: p.id, name: p.name, category: p.category, price: p.price, priceUnit: p.priceUnit ?? "",
       minimumOrderQuantity: String(p.minimumOrderQuantity), stock: p.stock === null ? "" : String(p.stock),
-      description: p.description, imageUrl: p.imageUrl, imagePreview: p.imageUrl,
+      description: p.description, images: p.images.map((url) => ({ url, preview: url })),
       availability: p.availability, isFeatured: p.isFeatured, isVisible: p.isVisible,
     });
     setDialogOpen(true);
   }
 
+  /** Uploads the chosen photos one by one, up to MAX_PRODUCT_IMAGES in all. */
+  async function handleImageUploads(files: File[]) {
+    const room = MAX_PRODUCT_IMAGES - form.images.length;
+    if (files.length > room) {
+      toast.error(`Up to ${MAX_PRODUCT_IMAGES} images per product${room > 0 ? `; adding the first ${room}` : ""}`);
+    }
+    setUploading(true);
+    try {
+      for (const file of files.slice(0, Math.max(0, room))) await handleImageUpload(file);
+    } finally {
+      setUploading(false);
+    }
+  }
+
   async function handleImageUpload(file: File) {
     if (file.size > 25 * 1024 * 1024) { toast.error("Image must be under 25MB"); return; }
     if (!file.type.startsWith("image/")) { toast.error("Please choose an image file"); return; }
-    setUploading(true);
     try {
       const { file: optimized, savedLabel } = await optimizeImage(file);
       const ext = optimized.name.split(".").pop()?.toLowerCase() || "webp";
@@ -283,12 +296,11 @@ function Dashboard({ onSignOut }: { onSignOut: () => void }) {
         toast.error(e instanceof Error ? e.message : "Image upload failed");
         return;
       }
-      setForm((f) => ({ ...f, imageUrl: url, imagePreview: URL.createObjectURL(optimized) }));
+      const preview = URL.createObjectURL(optimized);
+      setForm((f) => ({ ...f, images: [...f.images, { url, preview }].slice(0, MAX_PRODUCT_IMAGES) }));
       toast.success(savedLabel ? `Image optimised (${savedLabel}) — remember to save` : "Image ready — remember to save");
     } catch {
       toast.error("Could not process this image");
-    } finally {
-      setUploading(false);
     }
   }
 
@@ -392,43 +404,53 @@ function Dashboard({ onSignOut }: { onSignOut: () => void }) {
                   <div className="overflow-hidden rounded-xl border border-border bg-card">
                     <ul className="divide-y divide-border">
                       {paged.items.map((p) => (
-                        <li key={p.id} className="flex flex-wrap items-center gap-4 p-4">
-                          <Thumb src={p.imageUrl} alt={productImageAlt(p.name, p.category)} className="h-16 w-14" />
-                          <div className="min-w-0 flex-1">
-                            <p className="truncate font-medium text-foreground">{p.name}</p>
-                            <p className="text-sm text-muted-foreground">
-                              {p.category} · {p.price === null ? "No price" : priceLabel(p.price, p.priceUnit)}
-                              {p.price !== null && p.minimumOrderQuantity > 1 &&
-                                `, ${formatNaira(lineTotal(p.price, p.minimumOrderQuantity))} / ${quantityLabel(p.minimumOrderQuantity, p.priceUnit)}`}
-                              {p.stock !== null && ` · ${quantityLabel(p.stock, p.priceUnit)} in stock`}
-                            </p>
+                        // Phones: details on top, controls on their own row underneath. Wider: one row.
+                        <li key={p.id} className="flex flex-col gap-3 p-4 md:flex-row md:items-center md:gap-4">
+                          <div className="flex min-w-0 flex-1 items-start gap-3 md:items-center md:gap-4">
+                            <Thumb src={p.imageUrl} alt={productImageAlt(p.name, p.category)} className="h-16 w-14 shrink-0" />
+                            <div className="min-w-0 flex-1">
+                              <p className="line-clamp-2 font-medium text-foreground md:truncate">{p.name}</p>
+                              <p className="text-sm text-muted-foreground">
+                                {p.category} · {p.price === null ? "No price" : priceLabel(p.price, p.priceUnit)}
+                              </p>
+                              {((p.price !== null && p.minimumOrderQuantity > 1) || p.stock !== null) && (
+                                <p className="text-xs text-muted-foreground">
+                                  {p.price !== null && p.minimumOrderQuantity > 1 &&
+                                    `${formatNaira(lineTotal(p.price, p.minimumOrderQuantity))} / ${quantityLabel(p.minimumOrderQuantity, p.priceUnit)}`}
+                                  {p.price !== null && p.minimumOrderQuantity > 1 && p.stock !== null && " · "}
+                                  {p.stock !== null && `${quantityLabel(p.stock, p.priceUnit)} in stock`}
+                                </p>
+                              )}
+                            </div>
                           </div>
-                          <div className="flex items-center gap-3">
+                          <div className="flex flex-wrap items-center gap-x-4 gap-y-2 border-t border-border pt-3 md:shrink-0 md:border-0 md:pt-0">
                             <Select
                               value={p.availability}
                               onValueChange={(v) => quickUpdate.mutate({ ...p, availability: v as AvailabilityStatus })}
                             >
-                              <SelectTrigger className="h-8 w-36 text-xs"><SelectValue /></SelectTrigger>
+                              <SelectTrigger className="h-9 w-36 text-xs" aria-label={`Availability of ${p.name}`}><SelectValue /></SelectTrigger>
                               <SelectContent>
                                 {AVAILABILITY_OPTIONS.map((a) => (
                                   <SelectItem key={a} value={a}>{AVAILABILITY_LABELS[a]}</SelectItem>
                                 ))}
                               </SelectContent>
                             </Select>
-                            <label className="hidden items-center gap-2 text-xs text-muted-foreground sm:flex">
+                            <label className="flex items-center gap-2 text-xs text-muted-foreground">
                               <Switch
                                 checked={p.isFeatured}
                                 onCheckedChange={(v) => quickUpdate.mutate({ ...p, isFeatured: v })}
                               /> Featured
                             </label>
-                            <label className="hidden items-center gap-2 text-xs text-muted-foreground sm:flex">
+                            <label className="flex items-center gap-2 text-xs text-muted-foreground">
                               <Switch
                                 checked={p.isVisible}
                                 onCheckedChange={(v) => quickUpdate.mutate({ ...p, isVisible: v })}
                               /> Visible
                             </label>
-                            <Button variant="ghost" size="icon" onClick={() => openEdit(p)} aria-label="Edit"><Pencil className="h-4 w-4" /></Button>
-                            <Button variant="ghost" size="icon" onClick={() => setDeleteTarget(p)} aria-label="Delete"><Trash2 className="h-4 w-4 text-destructive" /></Button>
+                            <div className="ml-auto flex items-center md:ml-0">
+                              <Button variant="ghost" size="icon" className="h-11 w-11" onClick={() => openEdit(p)} aria-label={`Edit ${p.name}`}><Pencil className="h-4 w-4" /></Button>
+                              <Button variant="ghost" size="icon" className="h-11 w-11" onClick={() => setDeleteTarget(p)} aria-label={`Delete ${p.name}`}><Trash2 className="h-4 w-4 text-destructive" /></Button>
+                            </div>
                           </div>
                         </li>
                       ))}
@@ -454,6 +476,7 @@ function Dashboard({ onSignOut }: { onSignOut: () => void }) {
             <div className="space-y-10">
               <BusinessPanel />
               <div className="border-t border-border pt-10"><BannerPanel /></div>
+              <div className="border-t border-border pt-10"><PasswordPanel /></div>
             </div>
           )}
         </main>
@@ -461,7 +484,7 @@ function Dashboard({ onSignOut }: { onSignOut: () => void }) {
 
       {/* Add / edit dialog */}
       <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
-        <DialogContent className="max-h-[90vh] overflow-y-auto">
+        <DialogContent className="max-h-[90vh] w-[calc(100%-2rem)] overflow-y-auto">
           <DialogHeader>
             <DialogTitle className="font-serif">{form.id ? "Edit product" : "Add product"}</DialogTitle>
           </DialogHeader>
@@ -471,7 +494,7 @@ function Dashboard({ onSignOut }: { onSignOut: () => void }) {
               <Input id="p-name" value={form.name} maxLength={150}
                 onChange={(e) => setForm((f) => ({ ...f, name: e.target.value }))} className="mt-1.5" />
             </div>
-            <div className="grid grid-cols-2 gap-3">
+            <div className="grid gap-3 sm:grid-cols-2">
               <div>
                 <Label>Category</Label>
                 <Select value={form.category} onValueChange={(v) => setForm((f) => ({ ...f, category: v }))}>
@@ -487,8 +510,8 @@ function Dashboard({ onSignOut }: { onSignOut: () => void }) {
                   onValueChange={(price) => setForm((f) => ({ ...f, price }))} className="mt-1.5" />
               </div>
             </div>
-            <div className="grid grid-cols-3 gap-3">
-              <div>
+            <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+              <div className="col-span-2 sm:col-span-1">
                 <Label htmlFor="p-unit">Unit</Label>
                 <Input id="p-unit" value={form.priceUnit} placeholder="yard" maxLength={30} list="p-unit-options"
                   onChange={(e) => setForm((f) => ({ ...f, priceUnit: e.target.value }))} className="mt-1.5" />
@@ -529,21 +552,40 @@ function Dashboard({ onSignOut }: { onSignOut: () => void }) {
                 onChange={(e) => setForm((f) => ({ ...f, description: e.target.value }))} className="mt-1.5" />
             </div>
             <div>
-              <Label>Product image</Label>
-              <div className="mt-1.5 flex items-center gap-4">
-                <div className="h-20 w-16 shrink-0 overflow-hidden rounded-md bg-[var(--indigo-deep)]">
-                  {/* eslint-disable-next-line @next/next/no-img-element */}
-                  {form.imagePreview && <img src={form.imagePreview} alt={form.name ? productImageAlt(form.name, form.category) : "Product image preview"} loading="lazy" decoding="async" className="h-full w-full object-cover" />}
-                </div>
-                <label className="inline-flex cursor-pointer items-center gap-2 rounded-md border border-input bg-background px-3 py-2 text-sm hover:bg-secondary">
-                  {uploading ? <Loader2 className="h-4 w-4 animate-spin" /> : <Upload className="h-4 w-4" />}
-                  {uploading ? "Uploading…" : "Upload image"}
-                  <input type="file" accept="image/*" className="hidden"
-                    onChange={(e) => { const file = e.target.files?.[0]; if (file) handleImageUpload(file); }} />
-                </label>
+              <Label>Product images <span className="font-normal text-muted-foreground">(up to {MAX_PRODUCT_IMAGES}, the first is the main photo)</span></Label>
+              <div className="mt-1.5 flex flex-wrap items-center gap-3">
+                {form.images.map((img, i) => (
+                  <div key={img.url} className="relative h-20 w-16 shrink-0 overflow-hidden rounded-md bg-[var(--indigo-deep)]">
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img src={img.preview} alt={form.name ? productImageAlt(form.name, form.category) : `Product image ${i + 1}`} loading="lazy" decoding="async" className="h-full w-full object-cover" />
+                    {i === 0 ? (
+                      <span className="absolute bottom-0 inset-x-0 bg-primary/90 py-0.5 text-center text-[10px] font-semibold text-primary-foreground">Main</span>
+                    ) : (
+                      <button type="button" aria-label={`Make image ${i + 1} the main photo`} title="Make main"
+                        onClick={() => setForm((f) => ({ ...f, images: [f.images[i], ...f.images.filter((_, j) => j !== i)] }))}
+                        className="absolute bottom-1 left-1 inline-flex h-6 w-6 items-center justify-center rounded-full bg-background/90 text-foreground hover:text-primary">
+                        <Star className="h-3.5 w-3.5" />
+                      </button>
+                    )}
+                    <button type="button" aria-label={`Remove image ${i + 1}`} title="Remove"
+                      onClick={() => setForm((f) => ({ ...f, images: f.images.filter((_, j) => j !== i) }))}
+                      className="absolute right-1 top-1 inline-flex h-6 w-6 items-center justify-center rounded-full bg-background/90 text-foreground hover:text-destructive">
+                      <X className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+                ))}
+                {form.images.length < MAX_PRODUCT_IMAGES && (
+                  <label className="inline-flex cursor-pointer items-center gap-2 rounded-md border border-input bg-background px-3 py-2 text-sm hover:bg-secondary has-[:disabled]:pointer-events-none has-[:disabled]:opacity-60">
+                    {uploading ? <Loader2 className="h-4 w-4 animate-spin" /> : <Upload className="h-4 w-4" />}
+                    {uploading ? "Uploading…" : form.images.length ? "Add images" : "Upload images"}
+                    <input type="file" accept="image/*" multiple className="hidden" disabled={uploading}
+                      onChange={(e) => { const files = Array.from(e.target.files ?? []); e.target.value = ""; if (files.length) handleImageUploads(files); }} />
+                  </label>
+                )}
               </div>
+              {form.id && <p className="mt-1.5 text-xs text-muted-foreground">Removed photos are deleted for good when you save.</p>}
             </div>
-            <div className="flex items-center gap-6">
+            <div className="flex flex-wrap items-center gap-x-6 gap-y-3">
               <div>
                 <Label>Availability</Label>
                 <Select value={form.availability} onValueChange={(v) => setForm((f) => ({ ...f, availability: v as AvailabilityStatus }))}>
@@ -553,10 +595,10 @@ function Dashboard({ onSignOut }: { onSignOut: () => void }) {
                   </SelectContent>
                 </Select>
               </div>
-              <label className="mt-6 flex items-center gap-2 text-sm">
+              <label className="flex items-center gap-2 text-sm sm:mt-6">
                 <Switch checked={form.isFeatured} onCheckedChange={(v) => setForm((f) => ({ ...f, isFeatured: v }))} /> Featured
               </label>
-              <label className="mt-6 flex items-center gap-2 text-sm">
+              <label className="flex items-center gap-2 text-sm sm:mt-6">
                 <Switch checked={form.isVisible} onCheckedChange={(v) => setForm((f) => ({ ...f, isVisible: v }))} /> Visible
               </label>
             </div>

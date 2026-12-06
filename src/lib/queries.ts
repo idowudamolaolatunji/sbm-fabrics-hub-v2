@@ -31,6 +31,9 @@ export const categoriesQuery = queryOptions({
 export const featuredQuery = queryOptions({
   queryKey: ["featured-products"],
   queryFn: () => getFeaturedProducts(),
+  // The order is partly random: don't reshuffle the homepage while it's open
+  // (admin edits still refresh it by invalidating this key).
+  staleTime: Infinity,
 });
 
 export const showcaseQuery = queryOptions({

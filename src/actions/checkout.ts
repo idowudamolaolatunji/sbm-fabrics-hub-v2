@@ -8,6 +8,8 @@ import { Product } from "@/server/models/Product";
 import { Order } from "@/server/models/Order";
 import { DeliveryRate } from "@/server/models/DeliveryRate";
 import { initializeTransaction } from "@/server/paystack";
+import { bestDiscount, getLivePromotions } from "@/server/promotions";
+import { legacyDiscount } from "@/lib/promotions";
 import { discountedPrice, lineTotal, quantityLabel } from "@/lib/price";
 import { SITE_URL } from "@/lib/site-url";
 import type { ActionResult } from "@/lib/action-result";
@@ -84,7 +86,16 @@ export async function startCheckout(input: unknown): Promise<CheckoutResult & { 
       };
     }
 
-    const overStock = products.find((p) => p.stock != null && quantities.get(String(p._id))! > p.stock);
+    // Products with a minimum order are sold only in multiples of it (min 5 → 5, 10, 15…).
+    const offMultiple = products.find((p) => quantities.get(String(p._id))! % (p.minimumOrderQuantity ?? 1) !== 0);
+    if (offMultiple) {
+      return {
+        ok: false,
+        error: `${offMultiple.name} is sold in multiples of ${quantityLabel(offMultiple.minimumOrderQuantity ?? 1, offMultiple.priceUnit ?? null)}. Please adjust the quantity.`,
+      };
+    }
+
+    const overStock =products.find((p) => p.stock != null && quantities.get(String(p._id))! > p.stock);
     if (overStock) {
       return {
         ok: false,
@@ -98,9 +109,16 @@ export async function startCheckout(input: unknown): Promise<CheckoutResult & { 
     if (rates.length && !rate) return { ok: false, error: "Please choose a delivery option" };
     const delivery = rate ? { title: rate.title, fee: Math.round(rate.fee ?? 0) } : null;
 
+    // Discounts live right now (switched on and within their dates); best one per product.
+    const promotions = await getLivePromotions();
     const lines = products.map((p) => {
       const quantity = Math.min(999, quantities.get(String(p._id))!);
-      const unitPrice = discountedPrice(p.price!, p.discountPercent);
+      const discount = bestDiscount(
+        { id: String(p._id), category: p.category, price: p.price ?? null },
+        legacyDiscount(p.discountPercent),
+        promotions,
+      );
+      const unitPrice = discountedPrice(p.price!, discount);
       return {
         product: p._id,
         name: p.name,

@@ -3,12 +3,13 @@
 import { useEffect, useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { Loader2, Save } from "lucide-react";
+import { KeyRound, Loader2, Save } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Label } from "@/components/ui/label";
 import { updateSiteSettings } from "@/actions/settings";
+import { changePassword } from "@/actions/auth";
 import { siteSettingsQuery } from "@/lib/queries";
 import { unwrap } from "@/lib/action-result";
 import type { SiteSettings } from "@/lib/types";
@@ -57,6 +58,50 @@ export function BannerPanel() {
         </div>
         <Button onClick={() => save.mutate(form)} disabled={save.isPending}><Save className="h-4 w-4" /> {save.isPending ? "Saving…" : "Save banner"}</Button>
       </div>
+    </div>
+  );
+}
+
+const EMPTY_PASSWORDS = { current: "", next: "", confirm: "" };
+
+export function PasswordPanel() {
+  const [form, setForm] = useState(EMPTY_PASSWORDS);
+  const change = useMutation({
+    mutationFn: async (f: typeof EMPTY_PASSWORDS) =>
+      unwrap(await changePassword({ currentPassword: f.current, newPassword: f.next })),
+    onSuccess: () => {
+      toast.success("Password changed");
+      setForm(EMPTY_PASSWORDS);
+    },
+    onError: (e) => toast.error(e instanceof Error ? e.message : "Could not change your password"),
+  });
+
+  const submit = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (form.next.length < 10) return toast.error("Please use a password of at least 10 characters");
+    if (form.next !== form.confirm) return toast.error("The new passwords don't match");
+    change.mutate(form);
+  };
+
+  return (
+    <div className="max-w-xl">
+      <h2 className="mb-1 font-serif text-xl font-bold text-foreground">Change password</h2>
+      <p className="mb-5 text-sm text-muted-foreground">Enter your current password, then choose a new one of at least 10 characters.</p>
+      <form onSubmit={submit} className="space-y-4 rounded-xl border border-border bg-card p-5">
+        <div>
+          <Label htmlFor="pw-current">Current password</Label>
+          <Input id="pw-current" type="password" autoComplete="current-password" value={form.current} maxLength={200} required onChange={(e) => setForm({ ...form, current: e.target.value })} className="mt-1.5" />
+        </div>
+        <div>
+          <Label htmlFor="pw-new">New password</Label>
+          <Input id="pw-new" type="password" autoComplete="new-password" value={form.next} minLength={10} maxLength={200} required onChange={(e) => setForm({ ...form, next: e.target.value })} className="mt-1.5" />
+        </div>
+        <div>
+          <Label htmlFor="pw-confirm">Confirm new password</Label>
+          <Input id="pw-confirm" type="password" autoComplete="new-password" value={form.confirm} maxLength={200} required onChange={(e) => setForm({ ...form, confirm: e.target.value })} className="mt-1.5" />
+        </div>
+        <Button type="submit" disabled={change.isPending}><KeyRound className="h-4 w-4" /> {change.isPending ? "Changing…" : "Change password"}</Button>
+      </form>
     </div>
   );
 }

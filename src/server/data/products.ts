@@ -4,6 +4,7 @@ import { connectDB } from "@/server/db";
 import { Product } from "@/server/models/Product";
 import { Category } from "@/server/models/Category";
 import { isObjectIdString, toPublicProduct } from "@/server/mappers";
+import { withDiscounts } from "@/server/promotions";
 import type { CategoryShowcaseTile, PublicProduct } from "@/lib/types";
 
 export const PRODUCTS_UNAVAILABLE = "Unable to load products right now.";
@@ -14,23 +15,34 @@ export async function getPublicProducts(): Promise<{ products: PublicProduct[]; 
   try {
     await connectDB();
     const rows = await Product.find({ isVisible: true })
-      .sort({ sortOrder: 1, createdAt: 1 })
+      .sort({ createdAt: -1, _id: -1 })
       .lean();
-    return { products: rows.map(toPublicProduct) };
+    return { products: await withDiscounts(rows.map(toPublicProduct)) };
   } catch (error) {
     console.error("[getPublicProducts] failed to load products:", (error as Error).message);
     return { products: [], error: PRODUCTS_UNAVAILABLE };
   }
 }
 
+/** Most featured products on the homepage. */
+const FEATURED_LIMIT = 6;
+
+/**
+ * The homepage's featured products: any with a position set (sortOrder above 0)
+ * first, in that order, then the rest in random order, up to FEATURED_LIMIT.
+ */
 export async function getFeaturedProducts(): Promise<{ products: PublicProduct[] }> {
   try {
     await connectDB();
-    const rows = await Product.find({ isFeatured: true, inStock: true, isVisible: true })
-      .sort({ sortOrder: 1, createdAt: 1 })
-      .limit(6)
-      .lean();
-    return { products: rows.map(toPublicProduct) };
+    const rows = await Product.find({ isFeatured: true, inStock: true, isVisible: true }).lean();
+    const placed = rows.filter((r) => r.sortOrder > 0).sort((a, b) => a.sortOrder - b.sortOrder);
+    const rest = rows.filter((r) => !(r.sortOrder > 0));
+    for (let i = rest.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [rest[i], rest[j]] = [rest[j], rest[i]];
+    }
+    const picked = [...placed, ...rest].slice(0, FEATURED_LIMIT);
+    return { products: await withDiscounts(picked.map(toPublicProduct)) };
   } catch (error) {
     console.error("[getFeaturedProducts]", (error as Error).message);
     return { products: [] };
@@ -48,7 +60,9 @@ export const getProductById = cache(
     try {
       await connectDB();
       const row = await Product.findOne({ _id: id, isVisible: true }).lean();
-      return { product: row ? toPublicProduct(row) : null };
+      if (!row) return { product: null };
+      const [product] = await withDiscounts([toPublicProduct(row)]);
+      return { product };
     } catch (error) {
       console.error("[getProductById]", (error as Error).message);
       return { product: null, error: PRODUCTS_UNAVAILABLE };
@@ -72,7 +86,7 @@ export async function getRecommendedProducts(id: string): Promise<{ products: Pu
   try {
     await connectDB();
     const rows = await Product.find({ inStock: true, isVisible: true })
-      .sort({ sortOrder: 1, createdAt: 1 })
+      .sort({ createdAt: -1, _id: -1 })
       .lean();
 
     const current = rows.find((r) => String(r._id) === id);
@@ -86,7 +100,7 @@ export async function getRecommendedProducts(id: string): Promise<{ products: Pu
       return [...diff, ...same].slice(0, 4);
     };
 
-    return { products: fallback().map(toPublicProduct) };
+    return { products: await withDiscounts(fallback().map(toPublicProduct)) };
   } catch (error) {
     console.error("[getRecommendedProducts]", (error as Error).message);
     return { products: [] };
@@ -103,7 +117,7 @@ export async function getCategoryShowcase(): Promise<{ tiles: CategoryShowcaseTi
     const [categories, products] = await Promise.all([
       Category.find({}).sort({ sortOrder: 1 }).select("name parent sortOrder").lean(),
       Product.find({ isVisible: true })
-        .sort({ sortOrder: 1, createdAt: 1 })
+        .sort({ createdAt: -1, _id: -1 })
         .select("category imageUrl")
         .lean(),
     ]);

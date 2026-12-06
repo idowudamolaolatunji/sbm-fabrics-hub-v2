@@ -16,8 +16,12 @@ const ProductSchema = new Schema(
     // the product turns out of stock by itself (see src/server/stock.ts).
     stock: { type: Number, default: null, min: 0 },
     description: { type: String, default: "" },
-    // Public Cloudinary secure_url (or null when no photo yet).
+    // Public Cloudinary secure_url of the main photo (or null when no photo yet).
+    // Always images[0] when images is set; cards, orders and SEO read this one.
     imageUrl: { type: String, default: null },
+    // Every photo in order (up to MAX_PRODUCT_IMAGES), the main one first. Older
+    // products only have imageUrl (see toPublicProduct).
+    images: { type: [String], default: undefined },
     inStock: { type: Boolean, required: true, default: true },
     availability: { type: String, enum: AVAILABILITY_VALUES, required: true, default: "in_stock" },
     isFeatured: { type: Boolean, required: true, default: false },
