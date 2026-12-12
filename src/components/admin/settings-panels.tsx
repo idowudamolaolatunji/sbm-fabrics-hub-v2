@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { KeyRound, Loader2, Save } from "lucide-react";
+import { Eye, EyeOff, KeyRound, Loader2, Save } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
@@ -62,6 +62,24 @@ export function BannerPanel() {
   );
 }
 
+function PasswordInput({ id, autoComplete, value, minLength, onChange }: { id: string; autoComplete: string; value: string; minLength?: number; onChange: (v: string) => void }) {
+  const [show, setShow] = useState(false);
+  return (
+    <div className="relative mt-1.5">
+      <Input id={id} type={show ? "text" : "password"} autoComplete={autoComplete} value={value} minLength={minLength} maxLength={200} required onChange={(e) => onChange(e.target.value)} className="pr-11" />
+      <button
+        type="button"
+        onClick={() => setShow((v) => !v)}
+        aria-label={show ? "Hide password" : "Show password"}
+        aria-pressed={show}
+        className="absolute inset-y-0 right-0 flex w-11 items-center justify-center rounded-r-md text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+      >
+        {show ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+      </button>
+    </div>
+  );
+}
+
 const EMPTY_PASSWORDS = { current: "", next: "", confirm: "" };
 
 export function PasswordPanel() {
@@ -90,15 +108,15 @@ export function PasswordPanel() {
       <form onSubmit={submit} className="space-y-4 rounded-xl border border-border bg-card p-5">
         <div>
           <Label htmlFor="pw-current">Current password</Label>
-          <Input id="pw-current" type="password" autoComplete="current-password" value={form.current} maxLength={200} required onChange={(e) => setForm({ ...form, current: e.target.value })} className="mt-1.5" />
+          <PasswordInput id="pw-current" autoComplete="current-password" value={form.current} onChange={(v) => setForm({ ...form, current: v })} />
         </div>
         <div>
           <Label htmlFor="pw-new">New password</Label>
-          <Input id="pw-new" type="password" autoComplete="new-password" value={form.next} minLength={10} maxLength={200} required onChange={(e) => setForm({ ...form, next: e.target.value })} className="mt-1.5" />
+          <PasswordInput id="pw-new" autoComplete="new-password" value={form.next} minLength={10} onChange={(v) => setForm({ ...form, next: v })} />
         </div>
         <div>
           <Label htmlFor="pw-confirm">Confirm new password</Label>
-          <Input id="pw-confirm" type="password" autoComplete="new-password" value={form.confirm} maxLength={200} required onChange={(e) => setForm({ ...form, confirm: e.target.value })} className="mt-1.5" />
+          <PasswordInput id="pw-confirm" autoComplete="new-password" value={form.confirm} onChange={(v) => setForm({ ...form, confirm: v })} />
         </div>
         <Button type="submit" disabled={change.isPending}><KeyRound className="h-4 w-4" /> {change.isPending ? "Changing…" : "Change password"}</Button>
       </form>
