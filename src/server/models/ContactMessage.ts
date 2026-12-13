@@ -9,7 +9,7 @@ const ContactMessageSchema = new Schema(
     message: { type: String, required: true, maxlength: 1000 },
     status: { type: String, enum: ENQUIRY_STATUS_VALUES, required: true, default: "new" },
     adminNotes: { type: String, default: "" },
-    legacyId: { type: String, default: null, index: { unique: true, sparse: true } },
+    legacyId: { type: String, index: { unique: true, sparse: true } },
   },
   { timestamps: true },
 );

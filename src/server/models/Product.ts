@@ -28,7 +28,8 @@ const ProductSchema = new Schema(
     isVisible: { type: Boolean, required: true, default: true },
     sortOrder: { type: Number, required: true, default: 0 },
     discountPercent: { type: Number, default: null, min: 1, max: 99 },
-    legacyId: { type: String, default: null, index: { unique: true, sparse: true } },
+    // No default: a sparse unique index still counts null, so new products must leave it out.
+    legacyId: { type: String, index: { unique: true, sparse: true } },
     // Original Supabase storage path — kept for traceability of migrated photos.
     legacyImagePath: { type: String, default: null },
   },

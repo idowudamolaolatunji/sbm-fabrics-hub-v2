@@ -10,7 +10,7 @@ const SiteSettingsSchema = new Schema(
     whatsappNumber: { type: String, default: "" },
     contactEmail: { type: String, default: "" },
     businessAddress: { type: String, default: "" },
-    legacyId: { type: String, default: null, index: { unique: true, sparse: true } },
+    legacyId: { type: String, index: { unique: true, sparse: true } },
   },
   { timestamps: true, collection: "sitesettings" },
 );

@@ -7,7 +7,7 @@ const CategorySchema = new Schema(
     // Sub-collections (e.g. "Ankara Signature" under "Ankara"). Deleting a
     // parent sets its children's parent back to null (Supabase: ON DELETE SET NULL).
     parent: { type: Schema.Types.ObjectId, ref: "Category", default: null },
-    legacyId: { type: String, default: null, index: { unique: true, sparse: true } },
+    legacyId: { type: String, index: { unique: true, sparse: true } },
   },
   { timestamps: true },
 );

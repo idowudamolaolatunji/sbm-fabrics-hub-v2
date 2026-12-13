@@ -6,7 +6,7 @@ const CircleSubscriberSchema = new Schema(
   {
     contact: { type: String, required: true, trim: true, maxlength: 160 },
     source: { type: String, enum: CIRCLE_SOURCE_VALUES, required: true, default: "popup" },
-    legacyId: { type: String, default: null, index: { unique: true, sparse: true } },
+    legacyId: { type: String, index: { unique: true, sparse: true } },
   },
   { timestamps: true },
 );

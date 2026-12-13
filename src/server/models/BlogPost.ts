@@ -15,7 +15,7 @@ const BlogPostSchema = new Schema(
     seoDescription: { type: String, default: null },
     status: { type: String, enum: BLOG_STATUS_VALUES, required: true, default: "draft" },
     publishedAt: { type: Date, default: null },
-    legacyId: { type: String, default: null, index: { unique: true, sparse: true } },
+    legacyId: { type: String, index: { unique: true, sparse: true } },
   },
   { timestamps: true },
 );

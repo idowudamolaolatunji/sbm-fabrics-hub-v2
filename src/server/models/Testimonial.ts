@@ -8,7 +8,7 @@ const TestimonialSchema = new Schema(
     rating: { type: Number, required: true, default: 5, min: 1, max: 5 },
     sortOrder: { type: Number, required: true, default: 0 },
     isPublished: { type: Boolean, required: true, default: true },
-    legacyId: { type: String, default: null, index: { unique: true, sparse: true } },
+    legacyId: { type: String, index: { unique: true, sparse: true } },
   },
   { timestamps: true },
 );

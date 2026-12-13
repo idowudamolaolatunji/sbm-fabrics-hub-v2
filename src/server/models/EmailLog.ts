@@ -11,7 +11,7 @@ const EmailLogSchema = new Schema(
     providerId: { type: String, default: null },
     error: { type: String, default: null },
     metadata: { type: Schema.Types.Mixed, default: null },
-    legacyId: { type: String, default: null, index: { unique: true, sparse: true } },
+    legacyId: { type: String, index: { unique: true, sparse: true } },
   },
   { timestamps: true },
 );
